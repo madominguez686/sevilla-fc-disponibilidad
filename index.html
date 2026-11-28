@@ -464,9 +464,9 @@
       margin-top: 12px;
       padding: 11px 13px;
       border-radius: 12px;
-      border: 1.5px solid #cbd5e1;
-      background: #f1f5f9;
-      color: #1e293b;
+      border: 1.5px solid #fca5a5;
+      background: var(--bad-soft);
+      color: #991b1b;
       font-size: 12px;
       font-weight: 700;
     }
@@ -702,7 +702,7 @@
     .pill-zone { background: #fef3c7; color: #92400e; }
     .pill-no { background: var(--bad-soft); color: #991b1b; }
     .pill-pend { background: #fef3c7; color: #92400e; }
-    .pill-lock { background: #e5e7eb; color: #374151; }
+    .pill-lock { background: #fee2e2; color: #991b1b; }
     .pill-extra { background: #dbeafe; color: #1e40af; }
 
     .zone-workspace {
@@ -1218,7 +1218,7 @@
             </div>
 
             <div id="zoneLockedBanner" class="locked-match-banner hidden">
-              Partido cerrado/bloqueado por Administración: el bloqueo es total (sin cambios de convocatoria, disponibilidad ni carga de horas extras).
+              Partido bloqueado: bloqueo total aplicado (no se puede modificar convocatoria, disponibilidad ni cargar horas extras).
             </div>
 
             <div id="scheduleOverridePanel" class="schedule-override-panel hidden">
@@ -1303,7 +1303,7 @@
             <div>
               <h2 style="margin: 0; font-size: 17px;">Registro de horas extras · <span id="extrasSheetZoneLabel">Preferencia</span></h2>
               <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                Anota las horas extras firmadas en el papel por cada convocado (tramos de 0,25 h). Bloqueado si el partido está cerrado.
+                Anota las horas extras firmadas en el papel por cada convocado (tramos de 0,25 h). Bloqueado si el partido está bloqueado.
               </p>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
@@ -1711,10 +1711,6 @@
       return `sfc_conv_visible_${matchCode}`;
     }
 
-    function getLockedStorageKey(matchCode = getMatchCode()) {
-      return `sfc_match_locked_${matchCode}`;
-    }
-
     function isActiveMatchLocked() {
       return Boolean(state.bloqueado || state.activeMatch?.bloqueado);
     }
@@ -1786,12 +1782,11 @@
       const start = normalizeHHMM(row.hora_inicio ?? row.horaInicio, "21:00");
       const highRisk = Boolean(row.alto_riesgo ?? row.altoRiesgo);
       const defaults = buildDefaultSchedule(start, highRisk);
-      const localLocked = localStorage.getItem(getLockedStorageKey(codigo)) === "true";
       const isLocked = row.bloqueado !== undefined && row.bloqueado !== null
         ? Boolean(row.bloqueado)
         : row.cerrado !== undefined && row.cerrado !== null
           ? Boolean(row.cerrado)
-          : localLocked;
+          : false;
 
       return {
         id: row.id ?? null,
@@ -2372,8 +2367,6 @@
         orden: ordenCalendario
       };
 
-      localStorage.setItem(getLockedStorageKey(codigo), String(bloqueado));
-
       const { error } = await sbClient
         .from("partidos")
         .upsert({
@@ -2390,6 +2383,15 @@
           orden_calendario: record.orden
         }, { onConflict: "codigo" });
 
+      if (error) {
+        showBanner(
+          "admMsg",
+          `NO SE PUDO GUARDAR EN SUPABASE (${error.message}). Ejecuta el SQL de la columna "bloqueado" y políticas RLS en "partidos" para que el estado llegue al encargado de zona.`,
+          "err"
+        );
+        return;
+      }
+
       if (existingIdx >= 0) {
         state.matches[existingIdx] = { ...state.matches[existingIdx], ...record };
       } else {
@@ -2403,18 +2405,9 @@
       renderAdminMatchesList();
       renderMatchSelectorChips();
 
-      if (error) {
-        showBanner(
-          "admMsg",
-          `Partido guardado (${bloqueado ? "BLOQUEADO" : "ABIERTO"}). Añade la columna "bloqueado" (boolean) en "partidos" para sincronizarlo en BD (${error.message}).`,
-          "warn"
-        );
-        return;
-      }
-
       showBanner(
         "admMsg",
-        `Partido ${record.partido} (${record.codigo}) guardado${bloqueado ? " como BLOQUEADO (bloqueo total)" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        `Partido ${record.partido} (${record.codigo}) sincronizado en Supabase${bloqueado ? " como BLOQUEADO (bloqueo total)" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
         "ok"
       );
     }
@@ -2423,31 +2416,46 @@
       const target = state.matches.find((m) => m.codigo === codigo);
       if (!target) return;
 
-      target.horarioConfirmado = Boolean(confirmed);
-
-      await sbClient
+      const nextVal = Boolean(confirmed);
+      const { error } = await sbClient
         .from("partidos")
-        .update({ horario_confirmado: target.horarioConfirmado })
+        .update({ horario_confirmado: nextVal })
         .eq("codigo", codigo);
 
+      if (error) {
+        showBanner("admMsg", `Error al actualizar horario fijado en Supabase: ${error.message}`, "err");
+        return;
+      }
+
+      target.horarioConfirmado = nextVal;
       if (state.activeMatch?.codigo === codigo) {
         applyActiveMatch(target);
       }
       renderAdminMatchesList();
       renderMatchSelectorChips();
+      showBanner("admMsg", `Horario fijado actualizado para ${target.partido}.`, "ok");
     }
 
     async function toggleMatchLockedQuick(codigo, locked) {
       const target = state.matches.find((m) => m.codigo === codigo);
       if (!target) return;
 
-      target.bloqueado = Boolean(locked);
-      localStorage.setItem(getLockedStorageKey(codigo), String(target.bloqueado));
-
-      await sbClient
+      const nextLocked = Boolean(locked);
+      const { error } = await sbClient
         .from("partidos")
-        .update({ bloqueado: target.bloqueado })
+        .update({ bloqueado: nextLocked })
         .eq("codigo", codigo);
+
+      if (error) {
+        showBanner(
+          "admMsg",
+          `NO SE PUDO ACTUALIZAR EL BLOQUEO EN SUPABASE (${error.message}). Revisa la columna "bloqueado" y las políticas RLS de la tabla "partidos".`,
+          "err"
+        );
+        return;
+      }
+
+      target.bloqueado = nextLocked;
 
       if (state.activeMatch?.codigo === codigo) {
         applyActiveMatch(target);
@@ -2458,8 +2466,8 @@
       showBanner(
         "admMsg",
         target.bloqueado
-          ? `Partido ${target.partido} BLOQUEADO: bloqueo total aplicado (convocatoria, disponibilidad y horas extras).`
-          : `Partido ${target.partido} DESBLOQUEADO.`,
+          ? `Partido ${target.partido} BLOQUEADO en Supabase: bloqueo total aplicado (convocatoria, disponibilidad y horas extras).`
+          : `Partido ${target.partido} DESBLOQUEADO en Supabase.`,
         "ok"
       );
     }
@@ -3033,6 +3041,7 @@
     }
 
     async function refreshManagerData() {
+      await loadMatchesFromSupabase();
       await loadAllAvailabilitiesForManager();
       if (state.zoneSubView === "convocatoria") {
         renderFinalConvocatoriaSheet();
@@ -3043,7 +3052,7 @@
       } else {
         renderZoneWorkspace();
       }
-      showBanner("encMsg", "Datos actualizados desde Supabase.", "ok");
+      showBanner("encMsg", "Datos y estado del partido actualizados desde Supabase.", "ok");
     }
 
     function applyZoneLockState() {
