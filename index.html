@@ -1271,12 +1271,13 @@
             <div>
               <h2 style="margin: 0; font-size: 17px;">Supervisión global por zonas · <span id="admSupervisionMatchTitle">—</span></h2>
               <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                Consolidado de disponibilidad, convocados y coste estimado por zona para el partido activo.
+                Consolidado de disponibilidad, publicación, bajas, convocados y coste estimado por zona para el partido activo.
               </p>
             </div>
             <button class="mini-toggle-btn" type="button" onclick="refreshAdminSupervision()">Actualizar supervisión</button>
           </div>
           <div id="adminSupervisionTableWrap" class="table-scroll"></div>
+          <div id="adminSupervisionDropsWrap" style="margin-top: 12px;"></div>
         </div>
       </div>
     </div>
@@ -2216,6 +2217,7 @@
 
     async function refreshAdminSupervision() {
       const wrap = document.getElementById("adminSupervisionTableWrap");
+      const dropsWrap = document.getElementById("adminSupervisionDropsWrap");
       if (!wrap) return;
 
       const matchCode = getMatchCode();
@@ -2232,6 +2234,19 @@
       const byId = new Map(employees.filter((e) => e.id).map((e) => [String(e.id), e]));
       const horaSalida = state.schedule.end;
 
+      const globalVisible = (convs || []).some((r) => Boolean(r.convocatoria_visible))
+        || localStorage.getItem(getVisibilityStorageKey(matchCode)) === "true";
+
+      let totalPlantilla = 0;
+      let totalRespondidos = 0;
+      let totalDisponibles = 0;
+      let totalAsignados = 0;
+      let totalBajas = 0;
+      let totalHorasGeneral = 0;
+      let totalCosteGeneral = 0;
+
+      const dropItems = [];
+
       const rowsHtml = ZONAS_ESTADIO.map((zona) => {
         const zoneEmps = employees.filter((e) => !isAdminRole(e.rol) && String(e.zona).toLowerCase() === zona.toLowerCase());
         const zoneConvs = (convs || []).filter((r) => {
@@ -2242,6 +2257,18 @@
         const respondidos = zoneConvs.length;
         const disponibles = zoneConvs.filter((r) => Boolean(r.disponible)).length;
         const asignadosRows = zoneConvs.filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada));
+        const zoneDrops = zoneConvs.filter((r) => !Boolean(r.disponible) && Boolean(r.baja_tras_convocatoria) && Boolean(r.puesto_baja));
+
+        zoneDrops.forEach((dRow) => {
+          const emp = byId.get(String(dRow.empleado_id));
+          dropItems.push({
+            nombre: emp?.nombre || "Empleado",
+            ficha: emp?.ficha || "—",
+            zona,
+            barra: dRow.puesto_baja,
+            hora: normalizeHHMM(dRow.hora_entrada, "—")
+          });
+        });
 
         let horasZona = 0;
         let costeZona = 0;
@@ -2253,12 +2280,32 @@
           costeZona += h * getRoleHourlyRate(roleKey);
         });
 
+        totalPlantilla += zoneEmps.length;
+        totalRespondidos += respondidos;
+        totalDisponibles += disponibles;
+        totalAsignados += asignadosRows.length;
+        totalBajas += zoneDrops.length;
+        totalHorasGeneral += horasZona;
+        totalCosteGeneral += costeZona;
+
+        const convPill = asignadosRows.length > 0
+          ? (globalVisible
+            ? `<span class="pill-mini pill-ok">Publicada</span>`
+            : `<span class="pill-mini pill-pend">Borrador</span>`)
+          : `<span class="pill-mini">Sin asignar</span>`;
+
+        const dropPill = zoneDrops.length > 0
+          ? `<span class="pill-mini pill-no">${zoneDrops.length} baja(s)</span>`
+          : `<span style="color:var(--muted);font-size:11px;">0</span>`;
+
         return `
           <tr>
             <td><strong>${zona}</strong></td>
             <td class="num-col">${respondidos} / ${zoneEmps.length}</td>
             <td class="num-col"><span class="pill-mini pill-ok">${disponibles}</span></td>
             <td class="num-col"><strong>${asignadosRows.length}</strong></td>
+            <td class="num-col">${convPill}</td>
+            <td class="num-col">${dropPill}</td>
             <td class="num-col">${formatHours(horasZona)}</td>
             <td class="num-col"><strong>${formatCurrencyEUR(costeZona)}</strong></td>
           </tr>
@@ -2273,13 +2320,45 @@
               <th class="num-col">Respondidos</th>
               <th class="num-col">Disponibles</th>
               <th class="num-col">Convocados</th>
+              <th class="num-col">Convocatoria</th>
+              <th class="num-col">Bajas</th>
               <th class="num-col">Total horas</th>
               <th class="num-col">Coste estimado</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr>
+              <td>TOTAL ESTADIO</td>
+              <td class="num-col">${totalRespondidos} / ${totalPlantilla}</td>
+              <td class="num-col">${totalDisponibles}</td>
+              <td class="num-col">${totalAsignados}</td>
+              <td class="num-col">${globalVisible ? "Visible" : "Oculta"}</td>
+              <td class="num-col">${totalBajas}</td>
+              <td class="num-col">${formatHours(totalHorasGeneral)}</td>
+              <td class="num-col">${formatCurrencyEUR(totalCosteGeneral)}</td>
+            </tr>
+          </tfoot>
         </table>
       `;
+
+      if (dropsWrap) {
+        if (!dropItems.length) {
+          dropsWrap.innerHTML = "";
+        } else {
+          dropsWrap.innerHTML = `
+            <div class="drop-alert-box">
+              <div style="font-weight:800;margin-bottom:4px;">Bajas tras convocatoria registradas en ${state.activeMatch?.partido || matchCode}:</div>
+              ${dropItems.map((it) => `
+                <div class="drop-alert-item">
+                  <div><strong>${it.nombre}</strong> (#${it.ficha} · ${it.zona}) · Puesto liberado: <strong>${it.barra}</strong> (${it.hora})</div>
+                  <span class="pill-mini pill-no">Hueco libre</span>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }
+      }
     }
 
     async function loadExistingAvailabilityForUser(user) {
@@ -2513,780 +2592,4 @@
       const { error } = await sbClient
         .from("convocatorias")
         .update({ convocatoria_visible: state.convocatoriaVisible })
-        .eq("partido_id", matchCode);
-
-      if (error) {
-        showBanner(
-          "encMsg",
-          `Estado actualizado en esta sesión (${state.convocatoriaVisible ? "VISIBLE" : "OCULTA"}). Nota: añade la columna "convocatoria_visible" en Supabase para persistirlo en todos los dispositivos (${error.message}).`,
-          "warn"
-        );
-        return;
-      }
-
-      showBanner(
-        "encMsg",
-        state.convocatoriaVisible
-          ? "Convocatoria marcada como VISIBLE: el personal ya puede consultar su puesto y hora."
-          : "Convocatoria marcada como OCULTA: los empleados no verán asignaciones hasta que la publiques.",
-        "ok"
-      );
-    }
-
-    function renderDropAlerts() {
-      const box = document.getElementById("dropAlertsBox");
-      const activeAlerts = (state.dropAlerts || []).filter((a) => !a.cubierto);
-
-      if (!activeAlerts.length) {
-        box.classList.add("hidden");
-        box.innerHTML = "";
-        return;
-      }
-
-      box.classList.remove("hidden");
-      const itemsHtml = activeAlerts.map((a) => `
-        <div class="drop-alert-item">
-          <div>
-            <strong>AVISO DE BAJA:</strong> ${a.nombre} (#${a.ficha}) ha cambiado a <strong>NO DISPONIBLE</strong> · Puesto liberado: <strong>${a.barra}</strong> (${a.hora}).
-          </div>
-          <button class="mini-toggle-btn" type="button" onclick="dismissDropAlert('${a.empleadoId}')">Marcar visto</button>
-        </div>
-      `).join("");
-
-      box.innerHTML = itemsHtml;
-    }
-
-    async function dismissDropAlert(empleadoId) {
-      const matchCode = getMatchCode();
-      const target = (state.dropAlerts || []).find(
-        (a) => !a.cubierto && String(a.empleadoId) === String(empleadoId)
-      );
-      if (!target) return;
-
-      const { error } = await sbClient
-        .from("convocatorias")
-        .update({
-          baja_tras_convocatoria: false,
-          puesto_baja: null
-        })
-        .eq("partido_id", matchCode)
-        .eq("empleado_id", empleadoId);
-
-      if (error) {
-        showBanner("encMsg", `No se pudo limpiar el aviso en Supabase: ${error.message}`, "err");
-        return;
-      }
-
-      target.cubierto = true;
-      if (state.availabilities[String(empleadoId)]) {
-        state.availabilities[String(empleadoId)].bajaTrasConvocatoria = false;
-        state.availabilities[String(empleadoId)].puestoBaja = "";
-      }
-      renderDropAlerts();
-      renderRespondedTable();
-    }
-
-    function logoutUser() {
-      state.currentUser = null;
-      state.availabilities = {};
-      state.postConfigs = {};
-      state.dropAlerts = [];
-      state.zoneSubView = "montar";
-      state.adminSubView = "partidos";
-      syncSignSheetChrome();
-      document.getElementById("appShell").classList.remove("wide-mode");
-      document.getElementById("loginPassword").value = "";
-      document.getElementById("loginMsg").className = "status-banner";
-      sbClient.auth.signOut().catch(() => {});
-      document.getElementById("mainApp").classList.add("hidden");
-      document.getElementById("loginCard").classList.remove("hidden");
-      renderMatchSelectorChips();
-    }
-
-    function renderEmployeeConvocatoriaStatus() {
-      const user = state.currentUser;
-      const box = document.getElementById("empConvocatoriaBox");
-      const titleEl = document.getElementById("empConvStatusTitle");
-      const badgeEl = document.getElementById("empConvBadge");
-      const bodyEl = document.getElementById("empConvBody");
-      const matchTitle = state.activeMatch?.partido || "este partido";
-
-      if (!user) return;
-
-      if (!state.convocatoriaVisible) {
-        box.className = "conv-box draft";
-        titleEl.textContent = "Convocatoria en preparación";
-        badgeEl.className = "pill-mini pill-pend";
-        badgeEl.textContent = "Oculta por encargado";
-        bodyEl.innerHTML =
-          `El encargado de zona está montando la convocatoria para <strong>${matchTitle}</strong>. Cuando la publique, aquí verás tu puesto y hora.`;
-        return;
-      }
-
-      const mine = user.id ? state.availabilities[String(user.id)] : null;
-      box.className = "conv-box published";
-      titleEl.textContent = "Convocatoria publicada";
-      badgeEl.className = "pill-mini pill-ok";
-      badgeEl.textContent = "Visible";
-
-      if (mine && mine.disponible && mine.barraAsignada) {
-        const horaEntrada = normalizeHHMM(mine.horaEntrada, "—");
-        const horaSalida = state.schedule.end;
-        const totalHoras = computeShiftHours(horaEntrada, horaSalida);
-        const rolTexto = getRoleDisplayName(normalizeRoleKey(mine.puestoRol));
-
-        bodyEl.innerHTML = `
-          <div style="font-weight: 700; color: #065f46; margin-bottom: 6px;">Has sido convocado para este partido:</div>
-          <div class="conv-details-grid">
-            <div class="conv-detail-item">
-              <span>Ubicación / Puesto</span>
-              <strong>${mine.barraAsignada}</strong>
-            </div>
-            <div class="conv-detail-item">
-              <span>Rol</span>
-              <strong>${rolTexto}</strong>
-            </div>
-            <div class="conv-detail-item">
-              <span>Hora de entrada</span>
-              <strong>${horaEntrada}</strong>
-            </div>
-            <div class="conv-detail-item">
-              <span>Hora salida / Total</span>
-              <strong>${horaSalida} · ${formatHours(totalHoras)}</strong>
-            </div>
-          </div>
-        `;
-      } else if (mine && mine.disponible === false) {
-        bodyEl.innerHTML =
-          `La convocatoria ya está publicada. Registraste tu respuesta como <strong>No disponible</strong> para este partido.`;
-      } else {
-        bodyEl.innerHTML =
-          `La convocatoria ya está publicada. Por el momento no tienes un puesto asignado en esta zona para <strong>${matchTitle}</strong>.`;
-      }
-    }
-
-    async function refreshEmployeeConvocatoria() {
-      if (!state.currentUser) return;
-      await loadExistingAvailabilityForUser(state.currentUser);
-      renderEmployeeConvocatoriaStatus();
-      showBanner("empMsg", "Estado de convocatoria actualizado.", "ok");
-    }
-
-    function getDraftAvailabilityLabel() {
-      if (state.draftAvailable === false) return "No disponible";
-      if (state.draftScope === "desde") {
-        return `Desde las ${normalizeHHMM(state.draftSinceHour, "18:00")}`;
-      }
-      return "Disponibilidad total";
-    }
-
-    function loadEmployeeFicha(user) {
-      document.getElementById("empName").textContent = user.nombre;
-      document.getElementById("empZoneRole").textContent = `${user.zona} · Ficha exclusiva para ${user.email}`;
-      document.getElementById("empFichaBadge").textContent = `Ficha #${user.ficha}`;
-      document.getElementById("empMsg").className = "status-banner";
-
-      const prev = user.id ? state.availabilities[String(user.id)] : null;
-      state.draftAvailable = prev ? prev.disponible : null;
-      const parsed = parseAvailabilityFromStored(prev?.margen, prev?.disponible !== false);
-      state.draftScope = parsed.scope;
-      state.draftSinceHour = parsed.sinceHour;
-
-      renderEmployeeConvocatoriaStatus();
-      renderChoiceButtons();
-      renderAvailabilityScope();
-    }
-
-    function setAvailable(val) {
-      state.draftAvailable = val;
-      if (val === true && !state.draftScope) {
-        state.draftScope = "total";
-      }
-      renderChoiceButtons();
-      renderAvailabilityScope();
-    }
-
-    function setAvailabilityScope(scope) {
-      state.draftScope = scope === "desde" ? "desde" : "total";
-      renderAvailabilityScope();
-    }
-
-    function onSinceHourChange(val) {
-      state.draftSinceHour = normalizeHHMM(val, "18:00");
-    }
-
-    function renderChoiceButtons() {
-      const yes = document.getElementById("btnYes");
-      const no = document.getElementById("btnNo");
-      const detailSec = document.getElementById("availabilityDetailSection");
-
-      yes.className = "choice-btn" + (state.draftAvailable === true ? " active-yes" : "");
-      no.className = "choice-btn" + (state.draftAvailable === false ? " active-no" : "");
-      detailSec.style.display = state.draftAvailable === false ? "none" : "block";
-    }
-
-    function renderAvailabilityScope() {
-      const btnTotal = document.getElementById("btnScopeTotal");
-      const btnSince = document.getElementById("btnScopeSince");
-      const sinceBox = document.getElementById("sinceHourBox");
-      const sel = document.getElementById("sinceHourSelect");
-
-      btnTotal.classList.toggle("active", state.draftScope === "total");
-      btnSince.classList.toggle("active", state.draftScope === "desde");
-      sinceBox.classList.toggle("hidden", state.draftScope !== "desde");
-      if (sel) {
-        sel.value = normalizeHHMM(state.draftSinceHour, "18:00");
-      }
-    }
-
-    async function saveMyAvailability() {
-      const user = state.currentUser;
-      if (!user) return;
-      if (state.draftAvailable === null) {
-        showBanner("empMsg", "Selecciona si estás disponible o no disponible.", "warn");
-        return;
-      }
-
-      const matchCode = getMatchCode();
-      const prev = user.id ? state.availabilities[String(user.id)] : null;
-      const hadAssignedPost = Boolean(prev && prev.disponible && prev.barraAsignada);
-      const turningUnavailable = state.draftAvailable === false;
-      const puestoLiberado = turningUnavailable
-        ? (hadAssignedPost ? prev.barraAsignada : (prev?.puestoBaja || ""))
-        : "";
-      const marcarBajaDb = turningUnavailable && (hadAssignedPost || state.convocatoriaVisible || Boolean(prev?.bajaTrasConvocatoria));
-
-      const nextBarra = turningUnavailable ? "" : (prev?.barraAsignada || "");
-      const disponibilidadTexto = getDraftAvailabilityLabel();
-
-      const payload = {
-        ...(prev || {}),
-        empleadoId: user.id ? String(user.id) : "",
-        ficha: user.ficha,
-        nombre: user.nombre,
-        zona: user.zona,
-        disponible: state.draftAvailable,
-        margen: disponibilidadTexto,
-        barraAsignada: nextBarra,
-        bajaTrasConvocatoria: turningUnavailable ? marcarBajaDb : false,
-        puestoBaja: turningUnavailable ? puestoLiberado : ""
-      };
-
-      if (user.id) {
-        state.availabilities[String(user.id)] = payload;
-      }
-
-      const dbRow = {
-        partido_id: matchCode,
-        disponible: payload.disponible,
-        margen_horas: payload.margen
-      };
-      if (turningUnavailable) {
-        dbRow.barra_asignada = null;
-        dbRow.baja_tras_convocatoria = marcarBajaDb;
-        dbRow.puesto_baja = puestoLiberado || null;
-      } else {
-        dbRow.baja_tras_convocatoria = false;
-        dbRow.puesto_baja = null;
-      }
-      if (user.id) {
-        dbRow.empleado_id = user.id;
-      }
-
-      const { error } = await sbClient
-        .from("convocatorias")
-        .upsert(dbRow, { onConflict: "partido_id,empleado_id" });
-
-      if (error) {
-        showBanner("empMsg", `Error al guardar en Supabase: ${error.message}`, "err");
-        return;
-      }
-
-      renderEmployeeConvocatoriaStatus();
-      const dropNotice = (turningUnavailable && puestoLiberado)
-        ? ` Se ha notificado la baja al encargado de zona y liberado el puesto (${puestoLiberado}).`
-        : "";
-      showBanner(
-        "empMsg",
-        `Ficha de ${user.nombre} (#${user.ficha}) en ${state.activeMatch?.partido || matchCode} guardada como ${payload.disponible ? "DISPONIBLE (" + payload.margen + ")" : "NO DISPONIBLE"}.${dropNotice}`,
-        "ok"
-      );
-    }
-
-    function togglePendingList() {
-      state.pendingCollapsed = !state.pendingCollapsed;
-      renderPendingSection();
-    }
-
-    function getAvailableEmployees() {
-      return Object.values(state.availabilities).filter((item) => item.disponible);
-    }
-
-    function getAssignedEmployeeIds(excludeBarra = null, excludeSlotIndex = -1) {
-      const assigned = new Set();
-      Object.entries(state.postConfigs).forEach(([barra, cfg]) => {
-        (cfg.slots || []).forEach((sl, idx) => {
-          if (barra === excludeBarra && idx === excludeSlotIndex) return;
-          if (sl.empleadoId) assigned.add(String(sl.empleadoId));
-        });
-      });
-      return assigned;
-    }
-
-    function renderRespondedTable() {
-      const wrap = document.getElementById("respondedTableWrap");
-      const responded = Object.values(state.availabilities);
-      const disponibles = responded.filter((r) => r.disponible);
-      document.getElementById("encCount").textContent = `${disponibles.length} disponibles`;
-
-      if (!responded.length) {
-        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0;">Nadie ha comunicado disponibilidad aún para ${state.activeMatch?.partido || getMatchCode()}.</div>`;
-        return;
-      }
-
-      const rowsHtml = responded.map((r) => {
-        const hadDrop = Boolean(!r.disponible && r.bajaTrasConvocatoria && r.puestoBaja);
-        const estadoPill = r.disponible
-          ? `<span class="pill-mini pill-ok">Sí · ${r.margen}</span>`
-          : hadDrop
-            ? `<span class="pill-mini pill-no">Baja · No disp.</span>`
-            : `<span class="pill-mini pill-no">No disp.</span>`;
-        const horaTxt = normalizeHHMM(r.horaEntrada, "");
-        const puestoTxt = r.disponible
-          ? (r.barraAsignada ? `<strong>${r.barraAsignada}</strong>${horaTxt ? ` (${horaTxt})` : ""}` : `<span style="color:var(--muted);">Sin asignar</span>`)
-          : hadDrop
-            ? `<span style="color:var(--bad);font-weight:700;">Hueco libre (${r.puestoBaja})</span>`
-            : `<span style="color:var(--muted);">—</span>`;
-
-        return `
-          <tr>
-            <td>
-              <strong>${r.nombre}</strong>
-              <div style="font-size:11px;color:var(--muted);">#${r.ficha} · ${r.zona}</div>
-            </td>
-            <td>${estadoPill}</td>
-            <td>${puestoTxt}</td>
-          </tr>
-        `;
-      }).join("");
-
-      wrap.innerHTML = `
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Empleado</th>
-              <th>Estado</th>
-              <th>Puesto</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      `;
-    }
-
-    function renderPendingSection() {
-      const body = document.getElementById("pendingListBody");
-      const btn = document.getElementById("togglePendingBtn");
-      const badge = document.getElementById("pendingCountBadge");
-
-      const respondedIds = new Set(Object.keys(state.availabilities));
-      const pending = (state.allEmployees || []).filter((emp) => {
-        if (isZoneManagerRole(emp.rol) || isAdminRole(emp.rol)) return false;
-        if (!emp.id) return false;
-        return !respondedIds.has(String(emp.id));
-      });
-
-      badge.textContent = `${pending.length}`;
-      btn.textContent = state.pendingCollapsed ? "Desplegar" : "Minimizar";
-
-      if (state.pendingCollapsed) {
-        body.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:4px 0;">Lista minimizada (${pending.length} pendientes).</div>`;
-        return;
-      }
-
-      if (!pending.length) {
-        body.innerHTML = `<div style="font-size:12px;color:var(--ok);padding:4px 0;">Todo el personal ha respondido ya.</div>`;
-        return;
-      }
-
-      body.innerHTML = pending.map((p) => `
-        <div class="pending-row">
-          <div>
-            <strong>${p.nombre}</strong>
-            <span style="color:var(--muted);font-size:11px;">(#${p.ficha} · ${p.zona})</span>
-          </div>
-          <span class="pill-mini pill-pend">Pendiente</span>
-        </div>
-      `).join("");
-    }
-
-    function ensurePostConfig(barra) {
-      if (!state.postConfigs[barra]) {
-        state.postConfigs[barra] = { encCount: 0, camCount: 0, slots: [] };
-      }
-      return state.postConfigs[barra];
-    }
-
-    function rebuildSlotsForPost(barra, newEncCount, newCamCount) {
-      const cfg = ensurePostConfig(barra);
-      const safeEnc = Math.max(0, Math.min(10, parseInt(newEncCount, 10) || 0));
-      const safeCam = Math.max(0, Math.min(20, parseInt(newCamCount, 10) || 0));
-
-      const existingEnc = (cfg.slots || []).filter((s) => s.rol === "encargado");
-      const existingCam = (cfg.slots || []).filter((s) => s.rol !== "encargado");
-
-      const nextSlots = [];
-      for (let i = 0; i < safeEnc; i++) {
-        nextSlots.push(existingEnc[i] || { rol: "encargado", empleadoId: "", hora: "19:30", huecoLibre: false });
-      }
-      for (let i = 0; i < safeCam; i++) {
-        nextSlots.push(existingCam[i] || { rol: "camarero", empleadoId: "", hora: "20:00", huecoLibre: false });
-      }
-
-      cfg.encCount = safeEnc;
-      cfg.camCount = safeCam;
-      cfg.slots = nextSlots;
-    }
-
-    function onHeadcountChange(barra, type, value) {
-      const cfg = ensurePostConfig(barra);
-      if (type === "enc") {
-        rebuildSlotsForPost(barra, value, cfg.camCount);
-      } else {
-        rebuildSlotsForPost(barra, cfg.encCount, value);
-      }
-      renderPostsAssembly();
-    }
-
-    function onSlotEmployeeChange(barra, slotIndex, empleadoId) {
-      const cfg = ensurePostConfig(barra);
-      if (!cfg.slots[slotIndex]) return;
-      cfg.slots[slotIndex].empleadoId = empleadoId;
-      if (empleadoId) {
-        cfg.slots[slotIndex].huecoLibre = false;
-      }
-      renderPostsAssembly();
-    }
-
-    function onSlotHourChange(barra, slotIndex, hora) {
-      const cfg = ensurePostConfig(barra);
-      if (!cfg.slots[slotIndex]) return;
-      cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
-    }
-
-    async function savePostSlot(barra, slotIndex) {
-      const matchCode = getMatchCode();
-      const cfg = ensurePostConfig(barra);
-      const slot = cfg.slots[slotIndex];
-      if (!slot) return;
-
-      if (!slot.empleadoId) {
-        showBanner("encMsg", `Selecciona una persona disponible para el hueco ${slotIndex + 1} de ${barra}.`, "warn");
-        return;
-      }
-
-      const empRecord = state.availabilities[String(slot.empleadoId)];
-      if (!empRecord) {
-        showBanner("encMsg", "No se encontró el registro de disponibilidad del empleado seleccionado.", "err");
-        return;
-      }
-
-      const horaLimpia = normalizeHHMM(slot.hora, "19:30");
-
-      const { error } = await sbClient
-        .from("convocatorias")
-        .update({
-          barra_asignada: barra,
-          hora_entrada: horaLimpia,
-          puesto_rol: slot.rol,
-          baja_tras_convocatoria: false,
-          puesto_baja: null
-        })
-        .eq("partido_id", matchCode)
-        .eq("empleado_id", empRecord.empleadoId);
-
-      if (error) {
-        showBanner("encMsg", `Error guardando en ${barra}: ${error.message}`, "err");
-        return;
-      }
-
-      empRecord.barraAsignada = barra;
-      empRecord.horaEntrada = horaLimpia;
-      empRecord.puestoRol = normalizeRoleKey(slot.rol);
-      empRecord.bajaTrasConvocatoria = false;
-      empRecord.puestoBaja = "";
-      slot.huecoLibre = false;
-
-      (state.dropAlerts || []).forEach((al) => {
-        if (!al.cubierto && al.barra === barra) {
-          al.cubierto = true;
-        }
-      });
-
-      renderDropAlerts();
-      renderPostsAssembly();
-      showBanner("encMsg", `Guardado: ${empRecord.nombre} en ${barra} (${slot.rol}) a las ${horaLimpia}.`, "ok");
-      renderRespondedTable();
-    }
-
-    function renderPostsAssembly() {
-      const container = document.getElementById("postsAssemblyList");
-      const posts = getPostsForZone(state.currentUser?.zona);
-      const disponibles = getAvailableEmployees();
-
-      if (!posts.length) {
-        container.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:10px 0;">No hay puestos configurados para esta zona.</div>`;
-        return;
-      }
-
-      container.innerHTML = posts.map((post) => {
-        const cfg = ensurePostConfig(post.barra);
-        const safePostId = post.id;
-
-        const slotsHtml = (cfg.slots || []).map((sl, sIdx) => {
-          const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
-          const candidatePool = disponibles.filter(
-            (d) => !takenElsewhere.has(String(d.empleadoId)) || String(d.empleadoId) === String(sl.empleadoId)
-          );
-
-          const isFreeSlot = !sl.empleadoId && Boolean(sl.huecoLibre);
-          const placeholderText = isFreeSlot
-            ? `-- HUECO LIBRE por baja (${sl.rol}) --`
-            : `-- Elegir disponible (${sl.rol}) --`;
-
-          const empOptions = [
-            `<option value="">${placeholderText}</option>`,
-            ...candidatePool.map((d) => {
-              const selected = String(sl.empleadoId) === String(d.empleadoId) ? "selected" : "";
-              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha} · ${d.margen})</option>`;
-            })
-          ].join("");
-
-          const currentSlotHour = normalizeHHMM(sl.hora, "19:30");
-          const hourOptions = TIME_SLOTS.map((t) => {
-            const selected = currentSlotHour === t ? "selected" : "";
-            return `<option value="${t}" ${selected}>${t}</option>`;
-          }).join("");
-
-          const roleLabel = isFreeSlot
-            ? "HUECO LIBRE"
-            : (sl.rol === "encargado" ? `Encargado #${sIdx + 1}` : `Camarero #${sIdx + 1}`);
-          const roleClass = isFreeSlot
-            ? "slot-role-tag free"
-            : (sl.rol === "encargado" ? "slot-role-tag" : "slot-role-tag camarero");
-
-          return `
-            <div class="slot-row ${isFreeSlot ? "free-slot" : ""}">
-              <span class="${roleClass}">${roleLabel}</span>
-              <select onchange="onSlotEmployeeChange('${post.barra}', ${sIdx}, this.value)">
-                ${empOptions}
-              </select>
-              <select onchange="onSlotHourChange('${post.barra}', ${sIdx}, this.value)">
-                ${hourOptions}
-              </select>
-              <button class="save-slot-btn" type="button" onclick="savePostSlot('${post.barra}', ${sIdx})">Guardar</button>
-            </div>
-          `;
-        }).join("");
-
-        return `
-          <div class="post-card" id="post_${safePostId}">
-            <div class="post-top">
-              <div class="post-title-wrap">
-                <strong>${post.barra}</strong>
-                <small>${post.categoria} · Planta ${post.planta} (${post.antigua})</small>
-              </div>
-
-              <div class="headcount-controls">
-                <div class="hc-box">
-                  <span>Encargados</span>
-                  <input type="number" min="0" max="10" value="${cfg.encCount}"
-                    onchange="onHeadcountChange('${post.barra}', 'enc', this.value)" />
-                </div>
-                <div class="hc-box">
-                  <span>Camareros</span>
-                  <input type="number" min="0" max="20" value="${cfg.camCount}"
-                    onchange="onHeadcountChange('${post.barra}', 'cam', this.value)" />
-                </div>
-              </div>
-            </div>
-
-            ${slotsHtml ? `<div class="slots-container">${slotsHtml}</div>` : ""}
-          </div>
-        `;
-      }).join("");
-    }
-
-    function getOrderedAssignedRows() {
-      const posts = getPostsForZone(state.currentUser?.zona);
-      const postOrderMap = new Map(posts.map((p, idx) => [p.barra, idx]));
-
-      return Object.values(state.availabilities)
-        .filter((item) => item.disponible && item.barraAsignada)
-        .filter((item) => {
-          const zUser = String(state.currentUser?.zona || "").trim().toLowerCase();
-          if (!zUser) return true;
-          return postOrderMap.has(item.barraAsignada) || String(item.zona || "").trim().toLowerCase() === zUser;
-        })
-        .sort((a, b) => {
-          const oa = postOrderMap.has(a.barraAsignada) ? postOrderMap.get(a.barraAsignada) : 999;
-          const ob = postOrderMap.has(b.barraAsignada) ? postOrderMap.get(b.barraAsignada) : 999;
-          if (oa !== ob) return oa - ob;
-          const ra = normalizeRoleKey(a.puestoRol) === "camarero" ? 1 : 0;
-          const rb = normalizeRoleKey(b.puestoRol) === "camarero" ? 1 : 0;
-          if (ra !== rb) return ra - rb;
-          return a.nombre.localeCompare(b.nombre, "es");
-        });
-    }
-
-    function renderFinalConvocatoriaSheet() {
-      const wrap = document.getElementById("finalSheetTableWrap");
-      const badge = document.getElementById("finalAssignedCountBadge");
-      const horaSalida = state.schedule.end;
-      const assignedRows = getOrderedAssignedRows();
-      const matchTitle = state.activeMatch?.partido || getMatchCode();
-
-      badge.textContent = `${assignedRows.length} asignados`;
-
-      if (!assignedRows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${matchTitle}.</div>`;
-        return;
-      }
-
-      let totalHorasGeneral = 0;
-      let totalCosteGeneral = 0;
-
-      const bodyHtml = assignedRows.map((row) => {
-        const roleKey = normalizeRoleKey(row.puestoRol);
-        const puestoTexto = getRoleDisplayName(roleKey);
-        const tarifaHora = getRoleHourlyRate(roleKey);
-        const horaEntradaTexto = normalizeHHMM(row.horaEntrada, "—");
-        const totalHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
-        const costePersona = totalHorasPersona * tarifaHora;
-
-        totalHorasGeneral += totalHorasPersona;
-        totalCosteGeneral += costePersona;
-
-        const pillClass = roleKey === "encargado_zona"
-          ? "pill-zone"
-          : roleKey === "encargado"
-            ? ""
-            : "pill-ok";
-
-        return `
-          <tr>
-            <td><strong>${row.barraAsignada}</strong></td>
-            <td>${row.nombre}</td>
-            <td><span class="pill-mini ${pillClass}">${puestoTexto}</span></td>
-            <td><strong>${horaEntradaTexto}</strong></td>
-            <td><strong>${horaSalida}</strong></td>
-            <td class="num-col"><strong>${formatHours(totalHorasPersona)}</strong></td>
-            <td class="num-col"><strong>${formatCurrencyEUR(costePersona)}</strong></td>
-          </tr>
-        `;
-      }).join("");
-
-      wrap.innerHTML = `
-        <div class="table-scroll">
-          <table class="final-sheet-table">
-            <thead>
-              <tr>
-                <th>Ubicación</th>
-                <th>Persona</th>
-                <th>Puesto</th>
-                <th>Hora entrada</th>
-                <th>Hora salida</th>
-                <th class="num-col">Total horas</th>
-                <th class="num-col">Coste</th>
-              </tr>
-            </thead>
-            <tbody>${bodyHtml}</tbody>
-            <tfoot>
-              <tr>
-                <td colspan="5">TOTAL CONVOCATORIA (${assignedRows.length} ${assignedRows.length === 1 ? "persona" : "personas"})</td>
-                <td class="num-col">${formatHours(totalHorasGeneral)}</td>
-                <td class="num-col">${formatCurrencyEUR(totalCosteGeneral)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      `;
-    }
-
-    function renderSignSheet() {
-      const wrap = document.getElementById("signSheetTableWrap");
-      const badge = document.getElementById("signAssignedCountBadge");
-      const horaSalida = state.schedule.end;
-      const assignedRows = getOrderedAssignedRows();
-      const matchTitle = state.activeMatch?.partido || getMatchCode();
-
-      badge.textContent = `${assignedRows.length} asignados`;
-
-      if (!assignedRows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${matchTitle}.</div>`;
-        return;
-      }
-
-      const bodyHtml = assignedRows.map((row) => {
-        const roleKey = normalizeRoleKey(row.puestoRol);
-        const puestoTexto = getRoleDisplayName(roleKey);
-        const horaEntradaTexto = normalizeHHMM(row.horaEntrada, "—");
-        const totalHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
-
-        const pillClass = roleKey === "encargado_zona"
-          ? "pill-zone"
-          : roleKey === "encargado"
-            ? ""
-            : "pill-ok";
-
-        return `
-          <tr>
-            <td><strong>${row.barraAsignada}</strong></td>
-            <td>${row.nombre}</td>
-            <td><span class="pill-mini ${pillClass}">${puestoTexto}</span></td>
-            <td class="center-col"><strong>${horaEntradaTexto}</strong></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><strong>${horaSalida}</strong></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><strong>${formatHours(totalHorasPersona)}</strong></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><span class="sign-box"></span></td>
-          </tr>
-        `;
-      }).join("");
-
-      wrap.innerHTML = `
-        <div class="table-scroll">
-          <table class="sign-sheet-table">
-            <thead>
-              <tr>
-                <th>Ubicación</th>
-                <th>Persona</th>
-                <th>Puesto</th>
-                <th class="center-col">Hora entrada</th>
-                <th class="center-col">Nueva entrada</th>
-                <th class="center-col">Hora salida</th>
-                <th class="center-col">Nueva salida</th>
-                <th class="center-col">Total horas</th>
-                <th class="center-col">Nuevo total</th>
-                <th class="center-col">Firma</th>
-              </tr>
-            </thead>
-            <tbody>${bodyHtml}</tbody>
-          </table>
-        </div>
-      `;
-    }
-
-    function renderZoneWorkspace() {
-      renderVisibilityControl();
-      renderDropAlerts();
-      renderRespondedTable();
-      renderPendingSection();
-      renderPostsAssembly();
-    }
-
-    init();
-  </script>
-</body>
-</html>
+        .eq
