@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Disponibilidad Sevilla FC · Sevilla FC - Málaga CF</title>
+  <title>Disponibilidad Sevilla FC · Operativa de Partidos</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -177,6 +177,38 @@
       margin-top: 2px;
     }
 
+    .match-selector-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .match-pills-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .match-chip-btn {
+      border: 1.5px solid #d1d5db;
+      background: #fff;
+      color: #374151;
+      border-radius: 10px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .match-chip-btn.active {
+      border-color: var(--sfc);
+      background: var(--sfc-soft);
+      color: var(--sfc-dark);
+    }
+
     .schedule-override-panel {
       margin-top: 12px;
       padding: 12px;
@@ -216,6 +248,10 @@
       border-radius: 12px;
     }
 
+    .tabs.two-cols {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
     .tab-btn {
       border: none;
       background: transparent;
@@ -253,6 +289,25 @@
       font-size: 13px;
       background: #fff;
       color: var(--text);
+    }
+
+    .form-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .form-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 720px) {
+      .form-grid-2,
+      .form-grid-4 {
+        grid-template-columns: 1fr;
+      }
     }
 
     .locked-ficha {
@@ -552,8 +607,16 @@
       align-items: start;
     }
 
+    .admin-workspace {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
     @media (max-width: 920px) {
-      .zone-workspace {
+      .zone-workspace,
+      .admin-workspace {
         grid-template-columns: 1fr;
       }
     }
@@ -814,8 +877,11 @@
       #loginCard,
       #sessionCard,
       #zoneModeTabs,
+      #adminModeTabs,
+      #matchSelectorCard,
       #viewEmp,
-      #viewAssembly {
+      #viewAssembly,
+      #viewAdmin {
         display: none !important;
       }
       .app-shell,
@@ -852,7 +918,7 @@
     <div id="matchHeaderCard" class="card header-sfc">
       <div class="top-row">
         <span class="badge">Sevilla FC · Hostelería</span>
-        <span id="confirmBadge" class="badge badge-estimado">Hora estimada</span>
+        <span id="confirmBadge" class="badge badge-estimado">Horario pendiente</span>
       </div>
       <h1>Disponibilidad de Partido</h1>
       <p class="sub">Acceso individual protegido por ficha (Correo + Contraseña/PIN)</p>
@@ -915,10 +981,28 @@
         <button class="secondary-btn" style="width: auto; margin: 0;" type="button" onclick="logoutUser()">Salir</button>
       </div>
 
+      <div id="matchSelectorCard" class="card no-print" style="margin-top: 10px;">
+        <div class="match-selector-bar">
+          <div>
+            <div style="font-size: 12px; font-weight: 800;" id="matchSelectorTitle">Partidos con horario fijado</div>
+            <div style="font-size: 11px; color: var(--muted);" id="matchSelectorSubtitle">
+              Selecciona el partido sobre el que deseas operar.
+            </div>
+          </div>
+          <span id="matchSelectorCountBadge" class="pill-mini pill-ok">0 partidos</span>
+        </div>
+        <div id="matchSelectorChips" class="match-pills-wrap"></div>
+      </div>
+
       <div id="zoneModeTabs" class="tabs hidden no-print" style="margin-top: 10px;">
         <button id="tabMontar" class="tab-btn active" type="button" onclick="switchZoneView('montar')">Montar convocatoria</button>
         <button id="tabConvocatoria" class="tab-btn" type="button" onclick="switchZoneView('convocatoria')">Convocatoria final</button>
         <button id="tabFirma" class="tab-btn" type="button" onclick="switchZoneView('firma')">Hoja de firma</button>
+      </div>
+
+      <div id="adminModeTabs" class="tabs two-cols hidden no-print" style="margin-top: 10px;">
+        <button id="tabAdminPartidos" class="tab-btn active" type="button" onclick="switchAdminView('partidos')">Programar partidos</button>
+        <button id="tabAdminSupervision" class="tab-btn" type="button" onclick="switchAdminView('supervision')">Supervisión global</button>
       </div>
 
       <div id="viewEmp" class="card" style="margin-top: 10px;">
@@ -942,7 +1026,7 @@
         </div>
 
         <div class="field-gap">
-          <label id="empQuestionLabel">¿Estás disponible para el Sevilla FC - Málaga CF?</label>
+          <label id="empQuestionLabel">¿Estás disponible para el partido seleccionado?</label>
           <div class="choice-group">
             <button id="btnYes" class="choice-btn" type="button" onclick="setAvailable(true)">Sí, disponible</button>
             <button id="btnNo" class="choice-btn" type="button" onclick="setAvailable(false)">No disponible</button>
@@ -986,7 +1070,7 @@
                 </div>
               </div>
               <p id="respondedMatchSubtitle" style="margin: 4px 0 6px; font-size: 12px; color: var(--muted);">
-                Personal que ya ha indicado su respuesta para el Sevilla FC - Málaga CF.
+                Personal que ya ha indicado su respuesta para este partido.
               </p>
               <div id="respondedTableWrap"></div>
             </div>
@@ -1106,6 +1190,95 @@
           <div class="print-page-footer" style="display: none;"></div>
         </div>
       </div>
+
+      <div id="viewAdmin" class="hidden" style="margin-top: 10px;">
+        <div id="viewAdminPartidos" class="admin-workspace">
+          <div class="card">
+            <h2 style="margin: 0 0 4px; font-size: 16px;">Programar / Editar partido</h2>
+            <p style="margin: 0 0 12px; font-size: 12px; color: var(--muted);">
+              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados.
+            </p>
+
+            <div class="form-grid-2">
+              <div>
+                <label for="admPartidoCodigo">Código partido</label>
+                <input id="admPartidoCodigo" type="text" placeholder="LFP27.17" />
+              </div>
+              <div>
+                <label for="admPartidoNombre">Partido / Evento</label>
+                <input id="admPartidoNombre" type="text" placeholder="Sevilla FC - Real Betis" />
+              </div>
+            </div>
+
+            <div class="field-gap">
+              <label for="admPartidoFecha">Fecha y hora descriptiva</label>
+              <input id="admPartidoFecha" type="text" placeholder="Domingo, 20 de diciembre de 2026 · 18:30" />
+            </div>
+
+            <div class="form-grid-4 field-gap">
+              <div>
+                <label for="admOpenSelect">Apertura</label>
+                <select id="admOpenSelect" onchange="onAdminHourChange('open', this.value)"></select>
+              </div>
+              <div>
+                <label for="admStartSelect">Inicio</label>
+                <select id="admStartSelect" onchange="onAdminHourChange('start', this.value)"></select>
+              </div>
+              <div>
+                <label for="admHalftimeSelect">Descanso</label>
+                <select id="admHalftimeSelect" onchange="onAdminHourChange('halftime', this.value)"></select>
+              </div>
+              <div>
+                <label for="admEndSelect">Finalización</label>
+                <select id="admEndSelect" onchange="onAdminHourChange('end', this.value)"></select>
+              </div>
+            </div>
+
+            <div class="field-gap" style="display: flex; flex-direction: column; gap: 8px;">
+              <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12px; font-weight: 800;">
+                <input id="admHighRiskChk" type="checkbox" style="width: 16px; height: 16px; cursor: pointer;"
+                  onchange="onAdminHighRiskToggle(this.checked)" />
+                <span>Partido de alto riesgo (apertura -1h30 por defecto)</span>
+              </label>
+
+              <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12px; font-weight: 800;">
+                <input id="admConfirmedChk" type="checkbox" style="width: 16px; height: 16px; cursor: pointer;" />
+                <span>Horario fijado / confirmado (habilitado para empleados y encargados)</span>
+              </label>
+            </div>
+
+            <button class="primary-btn" type="button" onclick="saveMatchFromAdmin()">Guardar partido</button>
+            <button class="secondary-btn" type="button" onclick="resetAdminMatchForm()">Nuevo partido en blanco</button>
+            <div id="admMsg" class="status-banner"></div>
+          </div>
+
+          <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <div>
+                <h2 style="margin: 0; font-size: 16px;">Calendario de partidos programados</h2>
+                <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
+                  Selecciona un partido para editarlo o alternar rápidamente su estado de horario fijado.
+                </p>
+              </div>
+              <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar lista</button>
+            </div>
+            <div id="adminMatchesListWrap" class="table-scroll"></div>
+          </div>
+        </div>
+
+        <div id="viewAdminSupervision" class="card hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <h2 style="margin: 0; font-size: 17px;">Supervisión global por zonas · <span id="admSupervisionMatchTitle">—</span></h2>
+              <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
+                Consolidado de disponibilidad, convocados y coste estimado por zona para el partido activo.
+              </p>
+            </div>
+            <button class="mini-toggle-btn" type="button" onclick="refreshAdminSupervision()">Actualizar supervisión</button>
+          </div>
+          <div id="adminSupervisionTableWrap" class="table-scroll"></div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1113,18 +1286,34 @@
     const SUPABASE_URL = "https://marrvzyyyguqnpvdkicz.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_dxD-ImtvorOIUrqZUZrREQ_keHGZ7tD";
 
-    const MATCH_INFO = {
-      codigo: "LFP27.15",
-      partido: "Sevilla FC - Málaga CF",
-      fechaTexto: "Lunes, 7 de diciembre de 2026 · 21:00",
-      horaInicio: "21:00",
-      aperturaNormalOffsetMins: -60,
-      aperturaAltoRiesgoOffsetMins: -90,
-      descansoOffsetMins: 45,
-      finalizacionOffsetMins: 105,
-      confirmado: false,
-      altoRiesgo: false
-    };
+    const DEFAULT_MATCHES = [
+      {
+        codigo: "LFP27.15",
+        partido: "Sevilla FC - Málaga CF",
+        fechaTexto: "Lunes, 7 de diciembre de 2026 · 21:00",
+        horaInicio: "21:00",
+        apertura: "20:00",
+        descanso: "21:45",
+        finalizacion: "22:45",
+        altoRiesgo: false,
+        horarioConfirmado: true,
+        orden: 1
+      },
+      {
+        codigo: "LFP27.16",
+        partido: "Sevilla FC - Granada CF",
+        fechaTexto: "Domingo, 13 de diciembre de 2026 · 18:30",
+        horaInicio: "18:30",
+        apertura: "17:30",
+        descanso: "19:15",
+        finalizacion: "20:15",
+        altoRiesgo: false,
+        horarioConfirmado: true,
+        orden: 2
+      }
+    ];
+
+    const ZONAS_ESTADIO = ["Preferencia", "Fondo", "Gol Norte", "Gol Sur"];
 
     const TARIFAS_HORA = {
       camarero: 14.0,
@@ -1223,6 +1412,17 @@
       return `${outH}:${outM}`;
     }
 
+    function buildDefaultSchedule(startHHMM, altoRiesgo) {
+      const start = normalizeHHMM(startHHMM, "21:00");
+      const openOffset = altoRiesgo ? -90 : -60;
+      return {
+        open: addMinutesToHHMM(start, openOffset),
+        start,
+        halftime: addMinutesToHHMM(start, 45),
+        end: addMinutesToHHMM(start, 105)
+      };
+    }
+
     function computeShiftHours(horaEntradaHHMM, horaSalidaHHMM) {
       const startMins = toMinutesFromHHMM(horaEntradaHHMM);
       let endMins = toMinutesFromHHMM(horaSalidaHHMM);
@@ -1295,26 +1495,27 @@
       { id: null, ficha: "010", nombre: "Mario Lobon Estudillo", zona: "Preferencia", rol: "encargado_zona", email: "mdominguezbaena@gmail.com" }
     ];
 
-    const LOCAL_VISIBILITY_KEY = `sfc_conv_visible_${MATCH_INFO.codigo}`;
+    function getMatchCode() {
+      return state.activeMatch?.codigo || "LFP27.15";
+    }
 
-    function buildDefaultSchedule(startHHMM, altoRiesgo) {
-      const start = normalizeHHMM(startHHMM, "21:00");
-      const openOffset = altoRiesgo
-        ? (MATCH_INFO.aperturaAltoRiesgoOffsetMins ?? -90)
-        : (MATCH_INFO.aperturaNormalOffsetMins ?? -60);
-      return {
-        open: addMinutesToHHMM(start, openOffset),
-        start,
-        halftime: addMinutesToHHMM(start, MATCH_INFO.descansoOffsetMins ?? 45),
-        end: addMinutesToHHMM(start, MATCH_INFO.finalizacionOffsetMins ?? 105)
-      };
+    function getVisibilityStorageKey(matchCode = getMatchCode()) {
+      return `sfc_conv_visible_${matchCode}`;
     }
 
     let state = {
-      confirmado: MATCH_INFO.confirmado,
-      altoRiesgo: MATCH_INFO.altoRiesgo,
-      horaInicio: MATCH_INFO.horaInicio,
-      schedule: buildDefaultSchedule(MATCH_INFO.horaInicio, MATCH_INFO.altoRiesgo),
+      matches: [...DEFAULT_MATCHES],
+      activeMatch: { ...DEFAULT_MATCHES[0] },
+      confirmado: DEFAULT_MATCHES[0].horarioConfirmado,
+      altoRiesgo: DEFAULT_MATCHES[0].altoRiesgo,
+      horaInicio: DEFAULT_MATCHES[0].horaInicio,
+      schedule: {
+        open: DEFAULT_MATCHES[0].apertura,
+        start: DEFAULT_MATCHES[0].horaInicio,
+        halftime: DEFAULT_MATCHES[0].descanso,
+        end: DEFAULT_MATCHES[0].finalizacion
+      },
+      adminFormSchedule: buildDefaultSchedule("18:30", false),
       scheduleEditorOpen: false,
       currentUser: null,
       draftAvailable: null,
@@ -1322,10 +1523,12 @@
       draftSinceHour: "18:00",
       allEmployees: [],
       availabilities: {},
+      allMatchConvocatorias: [],
       pendingCollapsed: false,
       zoneSubView: "montar",
+      adminSubView: "partidos",
       postConfigs: {},
-      convocatoriaVisible: localStorage.getItem(LOCAL_VISIBILITY_KEY) === "true",
+      convocatoriaVisible: false,
       dropAlerts: []
     };
 
@@ -1339,7 +1542,12 @@
 
     function isZoneManagerRole(rol) {
       const r = String(rol || "").trim().toLowerCase();
-      return r === "encargado_zona" || r === "encargado de zona" || r === "admin";
+      return r === "encargado_zona" || r === "encargado de zona";
+    }
+
+    function isAdminRole(rol) {
+      const r = String(rol || "").trim().toLowerCase();
+      return r === "admin" || r === "responsable";
     }
 
     function getPostsForZone(zona) {
@@ -1350,14 +1558,148 @@
       return [...list].sort((a, b) => a.orden - b.orden);
     }
 
+    function mapMatchRow(row, index = 0) {
+      const start = normalizeHHMM(row.hora_inicio ?? row.horaInicio, "21:00");
+      const highRisk = Boolean(row.alto_riesgo ?? row.altoRiesgo);
+      const defaults = buildDefaultSchedule(start, highRisk);
+      return {
+        id: row.id ?? null,
+        codigo: String(row.codigo ?? `PARTIDO_${index + 1}`),
+        partido: row.partido ?? row.titulo ?? "Partido sin título",
+        fechaTexto: row.fecha_texto ?? row.fechaTexto ?? start,
+        horaInicio: start,
+        apertura: normalizeHHMM(row.apertura_puertas ?? row.apertura, defaults.open),
+        descanso: normalizeHHMM(row.descanso, defaults.halftime),
+        finalizacion: normalizeHHMM(row.finalizacion, defaults.end),
+        altoRiesgo: highRisk,
+        horarioConfirmado: Boolean(row.horario_confirmado ?? row.horarioConfirmado),
+        orden: Number(row.orden_calendario ?? row.orden ?? index + 1)
+      };
+    }
+
+    async function loadMatchesFromSupabase() {
+      const { data, error } = await sbClient
+        .from("partidos")
+        .select("*")
+        .order("orden_calendario", { ascending: true });
+
+      if (!error && Array.isArray(data) && data.length) {
+        state.matches = data.map((row, idx) => mapMatchRow(row, idx));
+      } else {
+        state.matches = [...DEFAULT_MATCHES];
+      }
+
+      const currentCode = state.activeMatch?.codigo;
+      const candidatePool = getVisibleMatchesForCurrentUser();
+      const selected =
+        candidatePool.find((m) => m.codigo === currentCode) ||
+        candidatePool[0] ||
+        state.matches[0] ||
+        DEFAULT_MATCHES[0];
+
+      applyActiveMatch(selected);
+      if (state.currentUser && isAdminRole(state.currentUser.rol)) {
+        renderAdminMatchesList();
+      }
+    }
+
+    function getVisibleMatchesForCurrentUser() {
+      if (state.currentUser && isAdminRole(state.currentUser.rol)) {
+        return state.matches;
+      }
+      const confirmed = state.matches.filter((m) => m.horarioConfirmado);
+      return confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
+    }
+
+    function applyActiveMatch(matchObj) {
+      state.activeMatch = { ...matchObj };
+      state.confirmado = Boolean(matchObj.horarioConfirmado);
+      state.altoRiesgo = Boolean(matchObj.altoRiesgo);
+      state.horaInicio = normalizeHHMM(matchObj.horaInicio, "21:00");
+      state.schedule = {
+        open: normalizeHHMM(matchObj.apertura, buildDefaultSchedule(state.horaInicio, state.altoRiesgo).open),
+        start: state.horaInicio,
+        halftime: normalizeHHMM(matchObj.descanso, buildDefaultSchedule(state.horaInicio, state.altoRiesgo).halftime),
+        end: normalizeHHMM(matchObj.finalizacion, buildDefaultSchedule(state.horaInicio, state.altoRiesgo).end)
+      };
+      state.convocatoriaVisible = localStorage.getItem(getVisibilityStorageKey(matchObj.codigo)) === "true";
+
+      applyMatchHeaderTexts();
+      renderMatchDoors();
+      renderMatchSelectorChips();
+    }
+
+    async function selectMatchByCode(codigo) {
+      const target = state.matches.find((m) => m.codigo === codigo);
+      if (!target) return;
+
+      applyActiveMatch(target);
+
+      if (!state.currentUser) return;
+
+      if (isAdminRole(state.currentUser.rol)) {
+        fillAdminFormWithMatch(target);
+        await refreshAdminSupervision();
+      } else {
+        await loadExistingAvailabilityForUser(state.currentUser);
+        if (isZoneManagerRole(state.currentUser.rol)) {
+          renderVisibilityControl();
+          switchZoneView(state.zoneSubView);
+        } else {
+          loadEmployeeFicha(state.currentUser);
+        }
+      }
+    }
+
+    function renderMatchSelectorChips() {
+      const chipsWrap = document.getElementById("matchSelectorChips");
+      const badge = document.getElementById("matchSelectorCountBadge");
+      const titleEl = document.getElementById("matchSelectorTitle");
+      const subEl = document.getElementById("matchSelectorSubtitle");
+
+      if (!chipsWrap) return;
+
+      const isAdmin = state.currentUser && isAdminRole(state.currentUser.rol);
+      const list = getVisibleMatchesForCurrentUser();
+
+      badge.textContent = `${list.length} ${list.length === 1 ? "partido" : "partidos"}`;
+      if (isAdmin) {
+        titleEl.textContent = "Partidos programados";
+        subEl.textContent = "Selecciona un partido para revisar su supervisión o editarlo.";
+      } else {
+        titleEl.textContent = "Partidos con horario fijado";
+        subEl.textContent = state.currentUser && isZoneManagerRole(state.currentUser.rol)
+          ? "Elige el partido fijado cuya convocatoria quieres preparar o consultar."
+          : "Indica y guarda tu disponibilidad en cada partido con horario fijado.";
+      }
+
+      if (!list.length) {
+        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos con horario fijado todavía.</div>`;
+        return;
+      }
+
+      chipsWrap.innerHTML = list.map((m) => {
+        const active = m.codigo === state.activeMatch?.codigo ? "active" : "";
+        const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
+        return `
+          <button class="match-chip-btn ${active}" type="button" onclick="selectMatchByCode('${m.codigo}')">
+            ${m.partido} · ${m.horaInicio} (${fixedTag})
+          </button>
+        `;
+      }).join("");
+    }
+
     function applyMatchHeaderTexts() {
-      document.title = `Disponibilidad Sevilla FC · ${MATCH_INFO.partido}`;
-      document.getElementById("matchTitleText").textContent = MATCH_INFO.partido;
-      document.getElementById("matchCodeBadge").textContent = MATCH_INFO.codigo;
-      document.getElementById("matchDateLabel").textContent = MATCH_INFO.fechaTexto;
-      document.getElementById("empQuestionLabel").textContent = `¿Estás disponible para el ${MATCH_INFO.partido}?`;
+      const m = state.activeMatch || DEFAULT_MATCHES[0];
+      document.title = `Disponibilidad Sevilla FC · ${m.partido}`;
+      document.getElementById("matchTitleText").textContent = m.partido;
+      document.getElementById("matchCodeBadge").textContent = m.codigo;
+      document.getElementById("matchDateLabel").textContent = m.fechaTexto;
+      document.getElementById("empQuestionLabel").textContent = `¿Estás disponible para el ${m.partido}?`;
       document.getElementById("respondedMatchSubtitle").textContent =
-        `Personal que ya ha indicado su respuesta para el ${MATCH_INFO.partido}.`;
+        `Personal que ya ha indicado su respuesta para el ${m.partido}.`;
+      const supTitle = document.getElementById("admSupervisionMatchTitle");
+      if (supTitle) supTitle.textContent = `${m.partido} (${m.codigo})`;
     }
 
     function populateSinceHourSelect() {
@@ -1381,16 +1723,32 @@
       if (hrChk) { hrChk.checked = Boolean(state.altoRiesgo); }
     }
 
-    function init() {
+    function populateAdminScheduleSelects() {
+      const optionsHtml = TIME_SLOTS.map((t) => `<option value="${t}">${t}</option>`).join("");
+      const aOpen = document.getElementById("admOpenSelect");
+      const aStart = document.getElementById("admStartSelect");
+      const aHalf = document.getElementById("admHalftimeSelect");
+      const aEnd = document.getElementById("admEndSelect");
+
+      if (aOpen) { aOpen.innerHTML = optionsHtml; aOpen.value = state.adminFormSchedule.open; }
+      if (aStart) { aStart.innerHTML = optionsHtml; aStart.value = state.adminFormSchedule.start; }
+      if (aHalf) { aHalf.innerHTML = optionsHtml; aHalf.value = state.adminFormSchedule.halftime; }
+      if (aEnd) { aEnd.innerHTML = optionsHtml; aEnd.value = state.adminFormSchedule.end; }
+    }
+
+    async function init() {
       applyMatchHeaderTexts();
       populateSinceHourSelect();
       populateScheduleSelects();
+      populateAdminScheduleSelects();
+      resetAdminMatchForm();
 
       document.getElementById("loginPassword").addEventListener("keydown", (e) => {
         if (e.key === "Enter") loginWithPassword();
       });
 
       renderMatchDoors();
+      await loadMatchesFromSupabase();
       checkSupabaseSession();
     }
 
@@ -1404,10 +1762,10 @@
 
       const badge = document.getElementById("confirmBadge");
       if (state.confirmado) {
-        badge.textContent = "Horario confirmado";
+        badge.textContent = "Horario fijado";
         badge.className = "badge badge-confirmado";
       } else {
-        badge.textContent = "Hora estimada";
+        badge.textContent = "Hora pendiente";
         badge.className = "badge badge-estimado";
       }
     }
@@ -1455,15 +1813,17 @@
     }
 
     function resetScheduleToDefault() {
-      state.altoRiesgo = MATCH_INFO.altoRiesgo;
-      state.horaInicio = MATCH_INFO.horaInicio;
-      state.schedule = buildDefaultSchedule(MATCH_INFO.horaInicio, MATCH_INFO.altoRiesgo);
+      const base = state.activeMatch || DEFAULT_MATCHES[0];
+      state.altoRiesgo = Boolean(base.altoRiesgo);
+      state.horaInicio = normalizeHHMM(base.horaInicio, "21:00");
+      state.schedule = buildDefaultSchedule(state.horaInicio, state.altoRiesgo);
       renderMatchDoors();
-      showBanner("encMsg", "Horas restablecidas a la configuración por defecto del partido.", "ok");
+      showBanner("encMsg", "Horas restablecidas a la configuración del partido.", "ok");
     }
 
     function showBanner(id, msg, type = "ok") {
       const el = document.getElementById(id);
+      if (!el) return;
       el.textContent = msg;
       el.className = `status-banner show ${type}`;
     }
@@ -1591,22 +1951,61 @@
       }
     }
 
+    function switchAdminView(viewName) {
+      state.adminSubView = viewName === "supervision" ? "supervision" : "partidos";
+      const isSup = state.adminSubView === "supervision";
+
+      document.getElementById("tabAdminPartidos").classList.toggle("active", !isSup);
+      document.getElementById("tabAdminSupervision").classList.toggle("active", isSup);
+
+      document.getElementById("viewAdminPartidos").classList.toggle("hidden", isSup);
+      document.getElementById("viewAdminSupervision").classList.toggle("hidden", !isSup);
+
+      if (isSup) {
+        refreshAdminSupervision();
+      } else {
+        renderAdminMatchesList();
+      }
+    }
+
     async function openAppForUser(user) {
       state.currentUser = user;
       document.getElementById("loginCard").classList.add("hidden");
       document.getElementById("mainApp").classList.remove("hidden");
 
-      const esEncargadoZona = isZoneManagerRole(user.rol);
-      document.getElementById("appShell").classList.toggle("wide-mode", esEncargadoZona);
+      await loadMatchesFromSupabase();
 
-      const etiquetaRol = esEncargadoZona
-        ? "Encargado de zona"
-        : (user.rol === "encargado" || user.rol === "encargados")
-          ? "Encargado"
-          : "Camarero";
+      const esAdmin = isAdminRole(user.rol);
+      const esEncargadoZona = isZoneManagerRole(user.rol);
+      document.getElementById("appShell").classList.toggle("wide-mode", esAdmin || esEncargadoZona);
+
+      const etiquetaRol = esAdmin
+        ? "Responsable / Admin"
+        : esEncargadoZona
+          ? "Encargado de zona"
+          : (user.rol === "encargado" || user.rol === "encargados")
+            ? "Encargado"
+            : "Camarero";
 
       document.getElementById("sessionUserTitle").textContent = user.nombre;
       document.getElementById("sessionUserMeta").textContent = `Ficha #${user.ficha} · ${user.zona} · ${etiquetaRol}`;
+      renderMatchSelectorChips();
+
+      if (esAdmin) {
+        document.getElementById("zoneModeTabs").classList.add("hidden");
+        document.getElementById("adminModeTabs").classList.remove("hidden");
+        document.getElementById("viewEmp").classList.add("hidden");
+        document.getElementById("viewEnc").classList.add("hidden");
+        document.getElementById("viewAdmin").classList.remove("hidden");
+        syncSignSheetChrome();
+        fillAdminFormWithMatch(state.activeMatch);
+        renderAdminMatchesList();
+        switchAdminView(state.adminSubView);
+        return;
+      }
+
+      document.getElementById("adminModeTabs").classList.add("hidden");
+      document.getElementById("viewAdmin").classList.add("hidden");
 
       await loadExistingAvailabilityForUser(user);
 
@@ -1630,8 +2029,266 @@
       }
     }
 
+    function resetAdminMatchForm() {
+      const nextOrd = (state.matches?.length || 0) + 1;
+      document.getElementById("admPartidoCodigo").value = `LFP27.${14 + nextOrd}`;
+      document.getElementById("admPartidoNombre").value = "";
+      document.getElementById("admPartidoFecha").value = "";
+      document.getElementById("admHighRiskChk").checked = false;
+      document.getElementById("admConfirmedChk").checked = false;
+      state.adminFormSchedule = buildDefaultSchedule("21:00", false);
+      populateAdminScheduleSelects();
+    }
+
+    function fillAdminFormWithMatch(matchObj) {
+      if (!matchObj) return;
+      document.getElementById("admPartidoCodigo").value = matchObj.codigo || "";
+      document.getElementById("admPartidoNombre").value = matchObj.partido || "";
+      document.getElementById("admPartidoFecha").value = matchObj.fechaTexto || "";
+      document.getElementById("admHighRiskChk").checked = Boolean(matchObj.altoRiesgo);
+      document.getElementById("admConfirmedChk").checked = Boolean(matchObj.horarioConfirmado);
+      state.adminFormSchedule = {
+        open: normalizeHHMM(matchObj.apertura, "20:00"),
+        start: normalizeHHMM(matchObj.horaInicio, "21:00"),
+        halftime: normalizeHHMM(matchObj.descanso, "21:45"),
+        end: normalizeHHMM(matchObj.finalizacion, "22:45")
+      };
+      populateAdminScheduleSelects();
+    }
+
+    function onAdminHourChange(field, value) {
+      const clean = normalizeHHMM(value, "21:00");
+      if (field === "start") {
+        const highRisk = Boolean(document.getElementById("admHighRiskChk")?.checked);
+        state.adminFormSchedule = buildDefaultSchedule(clean, highRisk);
+      } else {
+        state.adminFormSchedule[field] = clean;
+      }
+      populateAdminScheduleSelects();
+    }
+
+    function onAdminHighRiskToggle(isHighRisk) {
+      const start = state.adminFormSchedule.start || "21:00";
+      state.adminFormSchedule = buildDefaultSchedule(start, Boolean(isHighRisk));
+      populateAdminScheduleSelects();
+    }
+
+    async function saveMatchFromAdmin() {
+      const codigo = document.getElementById("admPartidoCodigo").value.trim();
+      const partido = document.getElementById("admPartidoNombre").value.trim();
+      const fechaTexto = document.getElementById("admPartidoFecha").value.trim() || `${partido} · ${state.adminFormSchedule.start}`;
+      const altoRiesgo = Boolean(document.getElementById("admHighRiskChk").checked);
+      const horarioConfirmado = Boolean(document.getElementById("admConfirmedChk").checked);
+
+      if (!codigo || !partido) {
+        showBanner("admMsg", "Indica al menos el código y el nombre del partido.", "warn");
+        return;
+      }
+
+      const existingIdx = state.matches.findIndex((m) => m.codigo === codigo);
+      const ordenCalendario = existingIdx >= 0 ? state.matches[existingIdx].orden : state.matches.length + 1;
+
+      const record = {
+        codigo,
+        partido,
+        fechaTexto,
+        horaInicio: state.adminFormSchedule.start,
+        apertura: state.adminFormSchedule.open,
+        descanso: state.adminFormSchedule.halftime,
+        finalizacion: state.adminFormSchedule.end,
+        altoRiesgo,
+        horarioConfirmado,
+        orden: ordenCalendario
+      };
+
+      const { error } = await sbClient
+        .from("partidos")
+        .upsert({
+          codigo: record.codigo,
+          partido: record.partido,
+          fecha_texto: record.fechaTexto,
+          hora_inicio: record.horaInicio,
+          apertura_puertas: record.apertura,
+          descanso: record.descanso,
+          finalizacion: record.finalizacion,
+          alto_riesgo: record.altoRiesgo,
+          horario_confirmado: record.horarioConfirmado,
+          orden_calendario: record.orden
+        }, { onConflict: "codigo" });
+
+      if (existingIdx >= 0) {
+        state.matches[existingIdx] = { ...state.matches[existingIdx], ...record };
+      } else {
+        state.matches.push(record);
+      }
+
+      if (state.activeMatch?.codigo === codigo || horarioConfirmado) {
+        applyActiveMatch(record);
+      }
+
+      renderAdminMatchesList();
+      renderMatchSelectorChips();
+
+      if (error) {
+        showBanner(
+          "admMsg",
+          `Partido guardado en sesión. Si aún no creaste la tabla "partidos" en Supabase, ejecútala para persistirlo (${error.message}).`,
+          "warn"
+        );
+        return;
+      }
+
+      showBanner(
+        "admMsg",
+        `Partido ${record.partido} (${record.codigo}) guardado${horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        "ok"
+      );
+    }
+
+    async function toggleMatchConfirmedQuick(codigo, confirmed) {
+      const target = state.matches.find((m) => m.codigo === codigo);
+      if (!target) return;
+
+      target.horarioConfirmado = Boolean(confirmed);
+
+      await sbClient
+        .from("partidos")
+        .update({ horario_confirmado: target.horarioConfirmado })
+        .eq("codigo", codigo);
+
+      if (state.activeMatch?.codigo === codigo) {
+        applyActiveMatch(target);
+      }
+      renderAdminMatchesList();
+      renderMatchSelectorChips();
+    }
+
+    function renderAdminMatchesList() {
+      const wrap = document.getElementById("adminMatchesListWrap");
+      if (!wrap) return;
+
+      if (!state.matches.length) {
+        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos registrados.</div>`;
+        return;
+      }
+
+      const rows = state.matches.map((m) => {
+        const statusPill = m.horarioConfirmado
+          ? `<span class="pill-mini pill-ok">Horario fijado</span>`
+          : `<span class="pill-mini pill-pend">Pendiente fijar</span>`;
+        const riskPill = m.altoRiesgo ? ` · <span style="color:var(--bad);font-weight:700;">Alto riesgo</span>` : "";
+
+        return `
+          <tr>
+            <td>
+              <strong>${m.partido}</strong>
+              <div style="font-size:11px;color:var(--muted);">${m.codigo} · ${m.fechaTexto}${riskPill}</div>
+            </td>
+            <td>
+              <div style="font-size:12px;font-weight:700;">Inicio ${m.horaInicio}</div>
+              <div style="font-size:11px;color:var(--muted);">Ap. ${m.apertura} · Desc. ${m.descanso} · Fin ${m.finalizacion}</div>
+            </td>
+            <td>${statusPill}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button class="mini-toggle-btn" type="button" onclick="toggleMatchConfirmedQuick('${m.codigo}', ${!m.horarioConfirmado})">
+                ${m.horarioConfirmado ? "Quitar fijado" : "Fijar horario"}
+              </button>
+              <button class="mini-toggle-btn" type="button" onclick="selectMatchByCode('${m.codigo}')">Editar</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Partido</th>
+              <th>Franja horaria</th>
+              <th>Estado</th>
+              <th style="text-align:right;">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    async function refreshAdminSupervision() {
+      const wrap = document.getElementById("adminSupervisionTableWrap");
+      if (!wrap) return;
+
+      const matchCode = getMatchCode();
+      const { data: convs } = await sbClient
+        .from("convocatorias")
+        .select("*")
+        .eq("partido_id", matchCode);
+
+      const { data: emps } = await sbClient
+        .from("empleados")
+        .select("*");
+
+      const employees = (emps && emps.length) ? emps.map((e) => mapEmployeeRow(e, e.email)) : STAFF;
+      const byId = new Map(employees.filter((e) => e.id).map((e) => [String(e.id), e]));
+      const horaSalida = state.schedule.end;
+
+      const rowsHtml = ZONAS_ESTADIO.map((zona) => {
+        const zoneEmps = employees.filter((e) => !isAdminRole(e.rol) && String(e.zona).toLowerCase() === zona.toLowerCase());
+        const zoneConvs = (convs || []).filter((r) => {
+          const emp = byId.get(String(r.empleado_id));
+          return emp && String(emp.zona).toLowerCase() === zona.toLowerCase();
+        });
+
+        const respondidos = zoneConvs.length;
+        const disponibles = zoneConvs.filter((r) => Boolean(r.disponible)).length;
+        const asignadosRows = zoneConvs.filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada));
+
+        let horasZona = 0;
+        let costeZona = 0;
+        asignadosRows.forEach((r) => {
+          const emp = byId.get(String(r.empleado_id));
+          const roleKey = normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero");
+          const h = computeShiftHours(normalizeHHMM(r.hora_entrada, "19:30"), horaSalida);
+          horasZona += h;
+          costeZona += h * getRoleHourlyRate(roleKey);
+        });
+
+        return `
+          <tr>
+            <td><strong>${zona}</strong></td>
+            <td class="num-col">${respondidos} / ${zoneEmps.length}</td>
+            <td class="num-col"><span class="pill-mini pill-ok">${disponibles}</span></td>
+            <td class="num-col"><strong>${asignadosRows.length}</strong></td>
+            <td class="num-col">${formatHours(horasZona)}</td>
+            <td class="num-col"><strong>${formatCurrencyEUR(costeZona)}</strong></td>
+          </tr>
+        `;
+      }).join("");
+
+      wrap.innerHTML = `
+        <table class="final-sheet-table">
+          <thead>
+            <tr>
+              <th>Zona</th>
+              <th class="num-col">Respondidos</th>
+              <th class="num-col">Disponibles</th>
+              <th class="num-col">Convocados</th>
+              <th class="num-col">Total horas</th>
+              <th class="num-col">Coste estimado</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
+
     async function loadExistingAvailabilityForUser(user) {
-      if (isZoneManagerRole(user.rol) || user.rol === "encargado" || user.rol === "encargados" || user.rol === "admin") {
+      const matchCode = getMatchCode();
+      state.availabilities = {};
+      state.postConfigs = {};
+      state.dropAlerts = [];
+
+      if (isZoneManagerRole(user.rol) || user.rol === "encargado" || user.rol === "encargados") {
         await loadAllAvailabilitiesForManager();
         return;
       }
@@ -1639,13 +2296,13 @@
       const { data: matchRows } = await sbClient
         .from("convocatorias")
         .select("*")
-        .eq("partido_id", MATCH_INFO.codigo);
+        .eq("partido_id", matchCode);
 
       if (Array.isArray(matchRows) && matchRows.length) {
         const visibleRow = matchRows.find((r) => r.convocatoria_visible !== undefined && r.convocatoria_visible !== null);
         if (visibleRow !== undefined) {
           state.convocatoriaVisible = Boolean(visibleRow.convocatoria_visible);
-          localStorage.setItem(LOCAL_VISIBILITY_KEY, String(state.convocatoriaVisible));
+          localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
         }
 
         const mine = user.id
@@ -1674,10 +2331,11 @@
     }
 
     async function loadAllAvailabilitiesForManager() {
+      const matchCode = getMatchCode();
       const { data: convs, error } = await sbClient
         .from("convocatorias")
         .select("*")
-        .eq("partido_id", MATCH_INFO.codigo);
+        .eq("partido_id", matchCode);
 
       if (error) {
         state.availabilities = {};
@@ -1809,7 +2467,7 @@
 
       if (foundVisibilityFlag) {
         state.convocatoriaVisible = anyVisibleInDb;
-        localStorage.setItem(LOCAL_VISIBILITY_KEY, String(state.convocatoriaVisible));
+        localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
       }
 
       state.availabilities = merged;
@@ -1847,14 +2505,15 @@
     }
 
     async function toggleConvocatoriaVisibility(isVisible) {
+      const matchCode = getMatchCode();
       state.convocatoriaVisible = Boolean(isVisible);
-      localStorage.setItem(LOCAL_VISIBILITY_KEY, String(state.convocatoriaVisible));
+      localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
       renderVisibilityControl();
 
       const { error } = await sbClient
         .from("convocatorias")
         .update({ convocatoria_visible: state.convocatoriaVisible })
-        .eq("partido_id", MATCH_INFO.codigo);
+        .eq("partido_id", matchCode);
 
       if (error) {
         showBanner(
@@ -1898,6 +2557,7 @@
     }
 
     async function dismissDropAlert(empleadoId) {
+      const matchCode = getMatchCode();
       const target = (state.dropAlerts || []).find(
         (a) => !a.cubierto && String(a.empleadoId) === String(empleadoId)
       );
@@ -1909,7 +2569,7 @@
           baja_tras_convocatoria: false,
           puesto_baja: null
         })
-        .eq("partido_id", MATCH_INFO.codigo)
+        .eq("partido_id", matchCode)
         .eq("empleado_id", empleadoId);
 
       if (error) {
@@ -1932,6 +2592,7 @@
       state.postConfigs = {};
       state.dropAlerts = [];
       state.zoneSubView = "montar";
+      state.adminSubView = "partidos";
       syncSignSheetChrome();
       document.getElementById("appShell").classList.remove("wide-mode");
       document.getElementById("loginPassword").value = "";
@@ -1939,6 +2600,7 @@
       sbClient.auth.signOut().catch(() => {});
       document.getElementById("mainApp").classList.add("hidden");
       document.getElementById("loginCard").classList.remove("hidden");
+      renderMatchSelectorChips();
     }
 
     function renderEmployeeConvocatoriaStatus() {
@@ -1947,6 +2609,7 @@
       const titleEl = document.getElementById("empConvStatusTitle");
       const badgeEl = document.getElementById("empConvBadge");
       const bodyEl = document.getElementById("empConvBody");
+      const matchTitle = state.activeMatch?.partido || "este partido";
 
       if (!user) return;
 
@@ -1956,7 +2619,7 @@
         badgeEl.className = "pill-mini pill-pend";
         badgeEl.textContent = "Oculta por encargado";
         bodyEl.innerHTML =
-          `El encargado de zona está montando la convocatoria para <strong>${MATCH_INFO.partido}</strong>. Cuando la publique, aquí verás tu puesto y hora.`;
+          `El encargado de zona está montando la convocatoria para <strong>${matchTitle}</strong>. Cuando la publique, aquí verás tu puesto y hora.`;
         return;
       }
 
@@ -1998,7 +2661,7 @@
           `La convocatoria ya está publicada. Registraste tu respuesta como <strong>No disponible</strong> para este partido.`;
       } else {
         bodyEl.innerHTML =
-          `La convocatoria ya está publicada. Por el momento no tienes un puesto asignado en esta zona para <strong>${MATCH_INFO.partido}</strong>.`;
+          `La convocatoria ya está publicada. Por el momento no tienes un puesto asignado en esta zona para <strong>${matchTitle}</strong>.`;
       }
     }
 
@@ -2084,6 +2747,7 @@
         return;
       }
 
+      const matchCode = getMatchCode();
       const prev = user.id ? state.availabilities[String(user.id)] : null;
       const hadAssignedPost = Boolean(prev && prev.disponible && prev.barraAsignada);
       const turningUnavailable = state.draftAvailable === false;
@@ -2113,7 +2777,7 @@
       }
 
       const dbRow = {
-        partido_id: MATCH_INFO.codigo,
+        partido_id: matchCode,
         disponible: payload.disponible,
         margen_horas: payload.margen
       };
@@ -2144,7 +2808,7 @@
         : "";
       showBanner(
         "empMsg",
-        `Ficha de ${user.nombre} (#${user.ficha}) guardada como ${payload.disponible ? "DISPONIBLE (" + payload.margen + ")" : "NO DISPONIBLE"}.${dropNotice}`,
+        `Ficha de ${user.nombre} (#${user.ficha}) en ${state.activeMatch?.partido || matchCode} guardada como ${payload.disponible ? "DISPONIBLE (" + payload.margen + ")" : "NO DISPONIBLE"}.${dropNotice}`,
         "ok"
       );
     }
@@ -2176,7 +2840,7 @@
       document.getElementById("encCount").textContent = `${disponibles.length} disponibles`;
 
       if (!responded.length) {
-        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0;">Nadie ha comunicado disponibilidad aún para ${MATCH_INFO.partido}.</div>`;
+        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0;">Nadie ha comunicado disponibilidad aún para ${state.activeMatch?.partido || getMatchCode()}.</div>`;
         return;
       }
 
@@ -2227,7 +2891,7 @@
 
       const respondedIds = new Set(Object.keys(state.availabilities));
       const pending = (state.allEmployees || []).filter((emp) => {
-        if (isZoneManagerRole(emp.rol)) return false;
+        if (isZoneManagerRole(emp.rol) || isAdminRole(emp.rol)) return false;
         if (!emp.id) return false;
         return !respondedIds.has(String(emp.id));
       });
@@ -2311,6 +2975,7 @@
     }
 
     async function savePostSlot(barra, slotIndex) {
+      const matchCode = getMatchCode();
       const cfg = ensurePostConfig(barra);
       const slot = cfg.slots[slotIndex];
       if (!slot) return;
@@ -2337,7 +3002,7 @@
           baja_tras_convocatoria: false,
           puesto_baja: null
         })
-        .eq("partido_id", MATCH_INFO.codigo)
+        .eq("partido_id", matchCode)
         .eq("empleado_id", empRecord.empleadoId);
 
       if (error) {
@@ -2479,11 +3144,12 @@
       const badge = document.getElementById("finalAssignedCountBadge");
       const horaSalida = state.schedule.end;
       const assignedRows = getOrderedAssignedRows();
+      const matchTitle = state.activeMatch?.partido || getMatchCode();
 
       badge.textContent = `${assignedRows.length} asignados`;
 
       if (!assignedRows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${MATCH_INFO.partido}.</div>`;
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${matchTitle}.</div>`;
         return;
       }
 
@@ -2552,11 +3218,12 @@
       const badge = document.getElementById("signAssignedCountBadge");
       const horaSalida = state.schedule.end;
       const assignedRows = getOrderedAssignedRows();
+      const matchTitle = state.activeMatch?.partido || getMatchCode();
 
       badge.textContent = `${assignedRows.length} asignados`;
 
       if (!assignedRows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${MATCH_INFO.partido}.</div>`;
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay empleados asignados a ningún puesto para ${matchTitle}.</div>`;
         return;
       }
 
