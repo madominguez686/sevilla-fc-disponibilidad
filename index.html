@@ -445,6 +445,40 @@
       padding-bottom: 0;
     }
 
+    .admin-readonly-banner {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .admin-filter-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .admin-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 12px;
+      align-items: start;
+    }
+
+    @media (max-width: 1080px) {
+      .admin-detail-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
     .choice-group {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -1269,15 +1303,63 @@
         <div id="viewAdminSupervision" class="card hidden">
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <div>
-              <h2 style="margin: 0; font-size: 17px;">Supervisión global por zonas · <span id="admSupervisionMatchTitle">—</span></h2>
+              <h2 style="margin: 0; font-size: 17px;">Supervisión global · <span id="admSupervisionMatchTitle">—</span></h2>
               <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                Consolidado de disponibilidad, publicación, bajas, convocados y coste estimado por zona para el partido activo.
+                Resumen por zona e inspección en solo lectura de convocados, disponibilidades comunicadas y pendientes.
               </p>
             </div>
             <button class="mini-toggle-btn" type="button" onclick="refreshAdminSupervision()">Actualizar supervisión</button>
           </div>
+
+          <div class="admin-readonly-banner">
+            Modo consulta (solo lectura): puedes revisar cualquier convocatoria, disponibilidad y pendiente sin realizar cambios.
+          </div>
+
           <div id="adminSupervisionTableWrap" class="table-scroll"></div>
           <div id="adminSupervisionDropsWrap" style="margin-top: 12px;"></div>
+
+          <div class="admin-filter-row">
+            <div>
+              <strong style="font-size: 14px;">Detalle nominal por zona</strong>
+              <div style="font-size: 11px; color: var(--muted);">Elige la zona cuya convocatoria y respuestas quieres consultar.</div>
+            </div>
+            <div style="min-width: 220px;">
+              <label for="admZoneInspectSelect" style="margin-bottom: 3px;">Zona a inspeccionar</label>
+              <select id="admZoneInspectSelect" onchange="renderAdminDetailedLists()">
+                <option value="TODAS">Todas las zonas</option>
+                <option value="Preferencia">Preferencia</option>
+                <option value="Fondo">Fondo</option>
+                <option value="Gol Norte">Gol Norte</option>
+                <option value="Gol Sur">Gol Sur</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="admin-detail-grid">
+            <div class="card" style="padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <h3 style="margin: 0; font-size: 14px;">Personal convocado</h3>
+                <span id="admConvocadosCount" class="pill-mini pill-ok">0</span>
+              </div>
+              <div id="admConvocadosListWrap" class="table-scroll"></div>
+            </div>
+
+            <div class="card" style="padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <h3 style="margin: 0; font-size: 14px;">Disponibilidad comunicada</h3>
+                <span id="admDisponiblesCount" class="pill-mini">0</span>
+              </div>
+              <div id="admDisponiblesListWrap" class="table-scroll"></div>
+            </div>
+
+            <div class="card" style="padding: 12px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <h3 style="margin: 0; font-size: 14px;">Pendientes de responder</h3>
+                <span id="admPendientesCount" class="pill-mini pill-pend">0</span>
+              </div>
+              <div id="admPendientesListWrap" class="table-scroll"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1531,6 +1613,12 @@
       postConfigs: {},
       convocatoriaVisible: false,
       dropAlerts: []
+    };
+
+    let adminSupervisionCache = {
+      employees: [],
+      convs: [],
+      byId: new Map()
     };
 
     const sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -2357,6 +2445,158 @@
               `).join("")}
             </div>
           `;
+        }
+      }
+
+      adminSupervisionCache = { employees, convs: convs || [], byId };
+      renderAdminDetailedLists();
+    }
+
+    function renderAdminDetailedLists() {
+      const zoneSel = document.getElementById("admZoneInspectSelect")?.value || "TODAS";
+      const filterByZone = (empZone) => {
+        if (zoneSel === "TODAS") return true;
+        return String(empZone || "").trim().toLowerCase() === zoneSel.toLowerCase();
+      };
+
+      const { employees, convs, byId } = adminSupervisionCache;
+      const horaSalida = state.schedule.end;
+
+      const convByEmp = new Map();
+      (convs || []).forEach((r) => {
+        convByEmp.set(String(r.empleado_id), r);
+      });
+
+      const convocadosRows = (convs || [])
+        .filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada))
+        .map((r) => {
+          const emp = byId.get(String(r.empleado_id));
+          return {
+            nombre: emp?.nombre || "Empleado",
+            ficha: emp?.ficha || "—",
+            zona: emp?.zona || "Sin zona",
+            barra: r.barra_asignada,
+            rolKey: normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero"),
+            horaEntrada: normalizeHHMM(r.hora_entrada, "19:30")
+          };
+        })
+        .filter((item) => filterByZone(item.zona))
+        .sort((a, b) => a.barra.localeCompare(b.barra, "es") || a.nombre.localeCompare(b.nombre, "es"));
+
+      const convWrap = document.getElementById("admConvocadosListWrap");
+      const convCount = document.getElementById("admConvocadosCount");
+      if (convCount) convCount.textContent = `${convocadosRows.length}`;
+      if (convWrap) {
+        if (!convocadosRows.length) {
+          convWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0;">Sin personal convocado en este filtro.</div>`;
+        } else {
+          convWrap.innerHTML = `
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ubicación / Persona</th>
+                  <th>Rol</th>
+                  <th>Entrada</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${convocadosRows.map((it) => `
+                  <tr>
+                    <td>
+                      <strong>${it.barra}</strong>
+                      <div style="font-size:11px;">${it.nombre} <span style="color:var(--muted);">#${it.ficha} · ${it.zona}</span></div>
+                    </td>
+                    <td><span class="pill-mini">${getRoleDisplayName(it.rolKey)}</span></td>
+                    <td><strong>${it.horaEntrada}</strong><div style="font-size:10px;color:var(--muted);">Fin ${horaSalida}</div></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+      }
+
+      const respondedRows = (convs || [])
+        .map((r) => {
+          const emp = byId.get(String(r.empleado_id));
+          const disp = Boolean(r.disponible);
+          const parsed = parseAvailabilityFromStored(r.margen_horas, disp);
+          const hadDrop = Boolean(!disp && r.baja_tras_convocatoria && r.puesto_baja);
+          return {
+            nombre: emp?.nombre || "Empleado",
+            ficha: emp?.ficha || "—",
+            zona: emp?.zona || "Sin zona",
+            disponible: disp,
+            detalleDisp: parsed.label,
+            hadDrop,
+            puestoBaja: r.puesto_baja || "",
+            barraAsignada: r.barra_asignada || ""
+          };
+        })
+        .filter((item) => filterByZone(item.zona))
+        .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.nombre.localeCompare(b.nombre, "es"));
+
+      const dispWrap = document.getElementById("admDisponiblesListWrap");
+      const dispCount = document.getElementById("admDisponiblesCount");
+      const totalDispCount = respondedRows.filter((x) => x.disponible).length;
+      if (dispCount) dispCount.textContent = `${totalDispCount} disp. / ${respondedRows.length}`;
+      if (dispWrap) {
+        if (!respondedRows.length) {
+          dispWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:8px 0;">Nadie ha comunicado disponibilidad en este filtro.</div>`;
+        } else {
+          dispWrap.innerHTML = `
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Empleado</th>
+                  <th>Respuesta</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${respondedRows.map((it) => {
+                  const pill = it.disponible
+                    ? `<span class="pill-mini pill-ok">Sí · ${it.detalleDisp}</span>`
+                    : it.hadDrop
+                      ? `<span class="pill-mini pill-no">Baja (${it.puestoBaja})</span>`
+                      : `<span class="pill-mini pill-no">No disponible</span>`;
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${it.nombre}</strong>
+                        <div style="font-size:11px;color:var(--muted);">#${it.ficha} · ${it.zona}</div>
+                      </td>
+                      <td>${pill}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+      }
+
+      const pendingRows = (employees || [])
+        .filter((emp) => !isAdminRole(emp.rol) && !isZoneManagerRole(emp.rol))
+        .filter((emp) => emp.id && !convByEmp.has(String(emp.id)))
+        .filter((emp) => filterByZone(emp.zona))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+      const pendWrap = document.getElementById("admPendientesListWrap");
+      const pendCount = document.getElementById("admPendientesCount");
+      if (pendCount) pendCount.textContent = `${pendingRows.length}`;
+      if (pendWrap) {
+        if (!pendingRows.length) {
+          pendWrap.innerHTML = `<div style="font-size:12px;color:var(--ok);padding:8px 0;">No hay pendientes en este filtro.</div>`;
+        } else {
+          pendWrap.innerHTML = pendingRows.map((p) => `
+            <div class="pending-row">
+              <div>
+                <strong>${p.nombre}</strong>
+                <div style="font-size:11px;color:var(--muted);">#${p.ficha} · ${p.zona}</div>
+              </div>
+              <span class="pill-mini pill-pend">Pendiente</span>
+            </div>
+          `).join("");
         }
       }
     }
