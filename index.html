@@ -260,11 +260,17 @@
 
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
       background: #eef0f3;
       padding: 4px;
       border-radius: 12px;
+    }
+
+    @media (max-width: 640px) {
+      .tabs {
+        grid-template-columns: repeat(2, 1fr);
+      }
     }
 
     .tabs.two-cols {
@@ -315,6 +321,13 @@
       background: #f3f4f6;
       color: #6b7280;
       cursor: not-allowed;
+    }
+
+    .extra-input {
+      width: 82px !important;
+      padding: 6px 8px !important;
+      text-align: center;
+      font-weight: 800;
     }
 
     .form-grid-2 {
@@ -690,6 +703,7 @@
     .pill-no { background: var(--bad-soft); color: #991b1b; }
     .pill-pend { background: #fef3c7; color: #92400e; }
     .pill-lock { background: #e5e7eb; color: #374151; }
+    .pill-extra { background: #dbeafe; color: #1e40af; }
 
     .zone-workspace {
       display: grid;
@@ -750,7 +764,7 @@
       width: 100%;
       border-collapse: collapse;
       font-size: 13px;
-      min-width: 680px;
+      min-width: 760px;
     }
 
     .final-sheet-table th {
@@ -972,6 +986,7 @@
       #matchSelectorCard,
       #viewEmp,
       #viewAssembly,
+      #viewExtrasSheet,
       #viewAdmin {
         display: none !important;
       }
@@ -1088,6 +1103,7 @@
       <div id="zoneModeTabs" class="tabs hidden no-print" style="margin-top: 10px;">
         <button id="tabMontar" class="tab-btn active" type="button" onclick="switchZoneView('montar')">Montar convocatoria</button>
         <button id="tabConvocatoria" class="tab-btn" type="button" onclick="switchZoneView('convocatoria')">Convocatoria final</button>
+        <button id="tabExtras" class="tab-btn" type="button" onclick="switchZoneView('extras')">Horas extras</button>
         <button id="tabFirma" class="tab-btn" type="button" onclick="switchZoneView('firma')">Hoja de firma</button>
       </div>
 
@@ -1202,7 +1218,7 @@
             </div>
 
             <div id="zoneLockedBanner" class="locked-match-banner hidden">
-              Partido cerrado/bloqueado por Administración: puedes consultar la disponibilidad y configuración de personal de este partido, pero no modificar datos.
+              Partido cerrado/bloqueado por Administración: el bloqueo es total (sin cambios de convocatoria, disponibilidad ni carga de horas extras).
             </div>
 
             <div id="scheduleOverridePanel" class="schedule-override-panel hidden">
@@ -1269,6 +1285,9 @@
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
             <div>
               <h2 style="margin: 0; font-size: 17px;">Convocatoria asignada · <span id="finalSheetZoneLabel">Preferencia</span></h2>
+              <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
+                Incluye horas base y horas extras registradas tras el partido.
+              </p>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;" class="no-print">
               <span id="finalAssignedCountBadge" class="pill-mini pill-ok">0 asignados</span>
@@ -1277,6 +1296,28 @@
           </div>
 
           <div id="finalSheetTableWrap"></div>
+        </div>
+
+        <div id="viewExtrasSheet" class="card hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div>
+              <h2 style="margin: 0; font-size: 17px;">Registro de horas extras · <span id="extrasSheetZoneLabel">Preferencia</span></h2>
+              <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
+                Anota las horas extras firmadas en el papel por cada convocado (tramos de 0,25 h). Bloqueado si el partido está cerrado.
+              </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span id="extrasTotalBadge" class="pill-mini pill-extra">0,00 h extras</span>
+              <button id="saveAllExtrasBtn" class="save-slot-btn" type="button" onclick="saveAllExtraHours()">Guardar todas las extras</button>
+            </div>
+          </div>
+
+          <div id="extrasLockedBanner" class="locked-match-banner hidden">
+            Partido bloqueado: no se pueden cargar ni modificar horas extras en un partido bloqueado.
+          </div>
+
+          <div id="extrasMsg" class="status-banner"></div>
+          <div id="extrasSheetTableWrap"></div>
         </div>
 
         <div id="viewSignSheet" class="card hidden">
@@ -1300,7 +1341,7 @@
           <div class="card">
             <h2 style="margin: 0 0 4px; font-size: 16px;">Programar / Editar partido</h2>
             <p style="margin: 0 0 12px; font-size: 12px; color: var(--muted);">
-              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados. Al marcar <strong>Partido cerrado / bloqueado</strong>, se bloquean cambios y desaparece de disponibilidad para empleados.
+              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados. Al marcar <strong>Partido cerrado / bloqueado</strong>, se bloquea todo (convocatoria, disponibilidad y horas extras).
             </p>
 
             <div class="form-grid-2">
@@ -1352,7 +1393,7 @@
 
               <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12px; font-weight: 800; color: var(--bad);">
                 <input id="admLockedChk" type="checkbox" style="width: 16px; height: 16px; cursor: pointer;" />
-                <span>Partido cerrado / bloqueado (sin cambios; oculto a empleados; consulta para encargados)</span>
+                <span>Partido cerrado / bloqueado (bloquea todo: convocatoria, disponibilidad y extras)</span>
               </label>
             </div>
 
@@ -1366,7 +1407,7 @@
               <div>
                 <h2 style="margin: 0; font-size: 16px;">Calendario de partidos programados</h2>
                 <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                  Selecciona un partido para editarlo, fijar horario o bloquear/desbloquear partidos pasados.
+                  Selecciona un partido para editarlo, fijar horario o bloquear/desbloquear partidos.
                 </p>
               </div>
               <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar lista</button>
@@ -1387,7 +1428,7 @@
           </div>
 
           <div class="admin-readonly-banner">
-            Modo consulta (solo lectura): puedes revisar cualquier convocatoria, disponibilidad y pendiente sin realizar cambios.
+            Modo consulta (solo lectura): puedes revisar cualquier convocatoria, horas extras, disponibilidad y pendiente sin realizar cambios.
           </div>
 
           <div id="adminSupervisionTableWrap" class="table-scroll"></div>
@@ -1556,6 +1597,13 @@
       if (!match) return fallback;
       const [hh, mm] = match[1].split(":");
       return `${hh.padStart(2, "0")}:${mm}`;
+    }
+
+    function sanitizeExtraHours(val) {
+      const num = parseFloat(String(val ?? 0).replace(",", "."));
+      if (Number.isNaN(num) || num < 0) return 0;
+      const roundedQuarter = Math.round(num * 4) / 4;
+      return Math.min(24, roundedQuarter);
     }
 
     function toMinutesFromHHMM(hhmm) {
@@ -1798,7 +1846,6 @@
         const confirmed = state.matches.filter((m) => m.horarioConfirmado);
         return confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
       }
-      // Empleados: solo partidos con horario fijado y NO bloqueados/cerrados
       return state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado);
     }
 
@@ -1865,8 +1912,8 @@
         titleEl.textContent = "Partidos programados";
         subEl.textContent = "Selecciona un partido para revisar su supervisión o editarlo.";
       } else if (isZone) {
-        titleEl.textContent = "Partidos con horario fijado (incluye cerrados en consulta)";
-        subEl.textContent = "Elige el partido para montar convocatoria o consultar una convocatoria ya cerrada.";
+        titleEl.textContent = "Partidos con horario fijado";
+        subEl.textContent = "Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido extras).";
       } else {
         titleEl.textContent = "Partidos disponibles para responder";
         subEl.textContent = "Solo se muestran los partidos abiertos con horario fijado.";
@@ -1879,7 +1926,7 @@
 
       chipsWrap.innerHTML = list.map((m) => {
         const active = m.codigo === state.activeMatch?.codigo ? "active" : "";
-        const lockTag = m.bloqueado ? " · Cerrado" : "";
+        const lockTag = m.bloqueado ? " · Bloqueado" : "";
         const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
         return `
           <button class="match-chip-btn ${active} ${m.bloqueado ? "locked-chip" : ""}" type="button" onclick="selectMatchByCode('${m.codigo}')">
@@ -1962,7 +2009,7 @@
 
       const badge = document.getElementById("confirmBadge");
       if (state.bloqueado) {
-        badge.textContent = "Partido cerrado";
+        badge.textContent = "Partido bloqueado";
         badge.className = "badge badge-bloqueado";
       } else if (state.confirmado) {
         badge.textContent = "Horario fijado";
@@ -2002,6 +2049,8 @@
       renderMatchDoors();
       if (state.zoneSubView === "convocatoria") {
         renderFinalConvocatoriaSheet();
+      } else if (state.zoneSubView === "extras") {
+        renderExtrasSheet();
       } else if (state.zoneSubView === "firma") {
         renderSignSheet();
       }
@@ -2132,6 +2181,8 @@
     function switchZoneView(viewName) {
       if (viewName === "convocatoria") {
         state.zoneSubView = "convocatoria";
+      } else if (viewName === "extras") {
+        state.zoneSubView = "extras";
       } else if (viewName === "firma") {
         state.zoneSubView = "firma";
       } else {
@@ -2139,21 +2190,26 @@
       }
 
       const isFinal = state.zoneSubView === "convocatoria";
+      const isExtras = state.zoneSubView === "extras";
       const isSign = state.zoneSubView === "firma";
       const isMontar = state.zoneSubView === "montar";
 
       document.getElementById("tabMontar").classList.toggle("active", isMontar);
       document.getElementById("tabConvocatoria").classList.toggle("active", isFinal);
+      document.getElementById("tabExtras").classList.toggle("active", isExtras);
       document.getElementById("tabFirma").classList.toggle("active", isSign);
 
       document.getElementById("viewAssembly").classList.toggle("hidden", !isMontar);
       document.getElementById("viewFinalSheet").classList.toggle("hidden", !isFinal);
+      document.getElementById("viewExtrasSheet").classList.toggle("hidden", !isExtras);
       document.getElementById("viewSignSheet").classList.toggle("hidden", !isSign);
 
       syncSignSheetChrome();
 
       if (isFinal) {
         renderFinalConvocatoriaSheet();
+      } else if (isExtras) {
+        renderExtrasSheet();
       } else if (isSign) {
         renderSignSheet();
       } else {
@@ -2225,6 +2281,7 @@
         document.getElementById("viewEnc").classList.remove("hidden");
         document.getElementById("encZoneBadge").textContent = `Zona: ${user.zona}`;
         document.getElementById("finalSheetZoneLabel").textContent = user.zona;
+        document.getElementById("extrasSheetZoneLabel").textContent = user.zona;
         document.getElementById("signSheetZoneLabel").textContent = user.zona;
         document.getElementById("encZoneSubtitle").textContent =
           `Zona ${user.zona} · Orden: Almacén, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
@@ -2349,7 +2406,7 @@
       if (error) {
         showBanner(
           "admMsg",
-          `Partido guardado (${bloqueado ? "CERRADO/BLOQUEADO" : "ABIERTO"}). Añade la columna "bloqueado" (boolean) en "partidos" para sincronizarlo en BD (${error.message}).`,
+          `Partido guardado (${bloqueado ? "BLOQUEADO" : "ABIERTO"}). Añade la columna "bloqueado" (boolean) en "partidos" para sincronizarlo en BD (${error.message}).`,
           "warn"
         );
         return;
@@ -2357,7 +2414,7 @@
 
       showBanner(
         "admMsg",
-        `Partido ${record.partido} (${record.codigo}) guardado${bloqueado ? " como CERRADO / BLOQUEADO" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        `Partido ${record.partido} (${record.codigo}) guardado${bloqueado ? " como BLOQUEADO (bloqueo total)" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
         "ok"
       );
     }
@@ -2401,7 +2458,7 @@
       showBanner(
         "admMsg",
         target.bloqueado
-          ? `Partido ${target.partido} BLOQUEADO: sin cambios permitidos y oculto a empleados.`
+          ? `Partido ${target.partido} BLOQUEADO: bloqueo total aplicado (convocatoria, disponibilidad y horas extras).`
           : `Partido ${target.partido} DESBLOQUEADO.`,
         "ok"
       );
@@ -2421,7 +2478,7 @@
           ? `<span class="pill-mini pill-ok">Horario fijado</span>`
           : `<span class="pill-mini pill-pend">Pendiente fijar</span>`;
         const lockPill = m.bloqueado
-          ? `<span class="pill-mini pill-lock">Cerrado / Bloqueado</span>`
+          ? `<span class="pill-mini pill-lock">Bloqueado</span>`
           : `<span class="pill-mini pill-ok">Abierto</span>`;
         const riskPill = m.altoRiesgo ? ` · <span style="color:var(--bad);font-weight:700;">Alto riesgo</span>` : "";
 
@@ -2497,6 +2554,7 @@
       let totalAsignados = 0;
       let totalBajas = 0;
       let totalHorasGeneral = 0;
+      let totalExtrasGeneral = 0;
       let totalCosteGeneral = 0;
 
       const dropItems = [];
@@ -2525,13 +2583,17 @@
         });
 
         let horasZona = 0;
+        let extrasZona = 0;
         let costeZona = 0;
         asignadosRows.forEach((r) => {
           const emp = byId.get(String(r.empleado_id));
           const roleKey = normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero");
-          const h = computeShiftHours(normalizeHHMM(r.hora_entrada, "19:30"), horaSalida);
-          horasZona += h;
-          costeZona += h * getRoleHourlyRate(roleKey);
+          const baseH = computeShiftHours(normalizeHHMM(r.hora_entrada, "19:30"), horaSalida);
+          const extraH = sanitizeExtraHours(r.horas_extra);
+          const totH = baseH + extraH;
+          horasZona += totH;
+          extrasZona += extraH;
+          costeZona += totH * getRoleHourlyRate(roleKey);
         });
 
         totalPlantilla += zoneEmps.length;
@@ -2540,6 +2602,7 @@
         totalAsignados += asignadosRows.length;
         totalBajas += zoneDrops.length;
         totalHorasGeneral += horasZona;
+        totalExtrasGeneral += extrasZona;
         totalCosteGeneral += costeZona;
 
         const convPill = asignadosRows.length > 0
@@ -2560,6 +2623,7 @@
             <td class="num-col"><strong>${asignadosRows.length}</strong></td>
             <td class="num-col">${convPill}</td>
             <td class="num-col">${dropPill}</td>
+            <td class="num-col">${extrasZona > 0 ? `<span class="pill-mini pill-extra">+${formatHours(extrasZona)}</span>` : formatHours(0)}</td>
             <td class="num-col">${formatHours(horasZona)}</td>
             <td class="num-col"><strong>${formatCurrencyEUR(costeZona)}</strong></td>
           </tr>
@@ -2576,6 +2640,7 @@
               <th class="num-col">Convocados</th>
               <th class="num-col">Convocatoria</th>
               <th class="num-col">Bajas</th>
+              <th class="num-col">Extras</th>
               <th class="num-col">Total horas</th>
               <th class="num-col">Coste estimado</th>
             </tr>
@@ -2589,6 +2654,7 @@
               <td class="num-col">${totalAsignados}</td>
               <td class="num-col">${globalVisible ? "Visible" : "Oculta"}</td>
               <td class="num-col">${totalBajas}</td>
+              <td class="num-col">+${formatHours(totalExtrasGeneral)}</td>
               <td class="num-col">${formatHours(totalHorasGeneral)}</td>
               <td class="num-col">${formatCurrencyEUR(totalCosteGeneral)}</td>
             </tr>
@@ -2643,7 +2709,8 @@
             zona: emp?.zona || "Sin zona",
             barra: r.barra_asignada,
             rolKey: normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero"),
-            horaEntrada: normalizeHHMM(r.hora_entrada, "19:30")
+            horaEntrada: normalizeHHMM(r.hora_entrada, "19:30"),
+            horasExtra: sanitizeExtraHours(r.horas_extra)
           };
         })
         .filter((item) => filterByZone(item.zona))
@@ -2662,7 +2729,7 @@
                 <tr>
                   <th>Ubicación / Persona</th>
                   <th>Rol</th>
-                  <th>Entrada</th>
+                  <th>Entrada / Extras</th>
                 </tr>
               </thead>
               <tbody>
@@ -2673,7 +2740,10 @@
                       <div style="font-size:11px;">${it.nombre} <span style="color:var(--muted);">#${it.ficha} · ${it.zona}</span></div>
                     </td>
                     <td><span class="pill-mini">${getRoleDisplayName(it.rolKey)}</span></td>
-                    <td><strong>${it.horaEntrada}</strong><div style="font-size:10px;color:var(--muted);">Fin ${horaSalida}</div></td>
+                    <td>
+                      <strong>${it.horaEntrada}</strong>
+                      <div style="font-size:10px;color:var(--muted);">Fin ${horaSalida}${it.horasExtra > 0 ? ` · +${formatHours(it.horasExtra)} extras` : ""}</div>
+                    </td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -2808,6 +2878,7 @@
             barraAsignada: mine.barra_asignada || "",
             horaEntrada: normalizeHHMM(mine.hora_entrada, "19:30"),
             puestoRol: normalizeRoleKey(mine.puesto_rol || user.rol),
+            horasExtra: sanitizeExtraHours(mine.horas_extra),
             bajaTrasConvocatoria: Boolean(mine.baja_tras_convocatoria),
             puestoBaja: mine.puesto_baja || ""
           };
@@ -2875,6 +2946,7 @@
         const parsed = parseAvailabilityFromStored(row.margen_horas, disponible);
         const bajaDb = Boolean(row.baja_tras_convocatoria);
         const puestoBajaDb = row.puesto_baja || "";
+        const horasExtraDb = sanitizeExtraHours(row.horas_extra);
 
         const record = {
           convocatoriaId: row.id,
@@ -2887,6 +2959,7 @@
           barraAsignada,
           horaEntrada: horaClean,
           puestoRol: rolNormalizado,
+          horasExtra: horasExtraDb,
           bajaTrasConvocatoria: bajaDb,
           puestoBaja: puestoBajaDb
         };
@@ -2961,7 +3034,15 @@
 
     async function refreshManagerData() {
       await loadAllAvailabilitiesForManager();
-      renderZoneWorkspace();
+      if (state.zoneSubView === "convocatoria") {
+        renderFinalConvocatoriaSheet();
+      } else if (state.zoneSubView === "extras") {
+        renderExtrasSheet();
+      } else if (state.zoneSubView === "firma") {
+        renderSignSheet();
+      } else {
+        renderZoneWorkspace();
+      }
       showBanner("encMsg", "Datos actualizados desde Supabase.", "ok");
     }
 
@@ -3004,8 +3085,8 @@
       bar.classList.toggle("is-hidden", !visible);
 
       if (isActiveMatchLocked()) {
-        title.textContent = `Partido cerrado (${visible ? "Convocatoria visible" : "Convocatoria oculta"})`;
-        desc.textContent = "Solo consulta: no se permiten cambios en la convocatoria ni en la visibilidad de este partido.";
+        title.textContent = `Partido bloqueado (${visible ? "Convocatoria visible" : "Convocatoria oculta"})`;
+        desc.textContent = "Partido bloqueado para todo: no se pueden hacer cambios ni cargar horas extras.";
         toggleLabel.textContent = visible ? "Visible (bloqueado)" : "Oculta (bloqueado)";
         return;
       }
@@ -3159,7 +3240,9 @@
       if (mine && mine.disponible && mine.barraAsignada) {
         const horaEntrada = normalizeHHMM(mine.horaEntrada, "—");
         const horaSalida = state.schedule.end;
-        const totalHoras = computeShiftHours(horaEntrada, horaSalida);
+        const baseHoras = computeShiftHours(horaEntrada, horaSalida);
+        const extraHoras = sanitizeExtraHours(mine.horasExtra);
+        const totalHoras = baseHoras + extraHoras;
         const rolTexto = getRoleDisplayName(normalizeRoleKey(mine.puestoRol));
 
         bodyEl.innerHTML = `
@@ -3179,7 +3262,7 @@
             </div>
             <div class="conv-detail-item">
               <span>Hora salida / Total</span>
-              <strong>${horaSalida} · ${formatHours(totalHoras)}</strong>
+              <strong>${horaSalida} · ${formatHours(totalHoras)}${extraHoras > 0 ? ` (+${formatHours(extraHoras)} extras)` : ""}</strong>
             </div>
           </div>
         `;
@@ -3252,7 +3335,7 @@
       renderAvailabilityScope();
 
       if (locked) {
-        showBanner("empMsg", "Este partido ha sido cerrado por Administración y no admite cambios.", "warn");
+        showBanner("empMsg", "Este partido está bloqueado por Administración y no admite cambios.", "warn");
       }
     }
 
@@ -3307,7 +3390,7 @@
       const user = state.currentUser;
       if (!user) return;
       if (isActiveMatchLocked()) {
-        showBanner("empMsg", "Este partido está bloqueado/cerrado: no se permiten cambios.", "warn");
+        showBanner("empMsg", "Este partido está bloqueado: no se permiten cambios.", "warn");
         return;
       }
       if (state.draftAvailable === null) {
@@ -3552,7 +3635,7 @@
 
     async function savePostSlot(barra, slotIndex) {
       if (isActiveMatchLocked()) {
-        showBanner("encMsg", "Este partido está bloqueado/cerrado: no se permiten cambios.", "warn");
+        showBanner("encMsg", "Este partido está bloqueado: no se permiten cambios.", "warn");
         return;
       }
       const matchCode = getMatchCode();
@@ -3734,6 +3817,8 @@
         return;
       }
 
+      let totalBaseGeneral = 0;
+      let totalExtrasGeneral = 0;
       let totalHorasGeneral = 0;
       let totalCosteGeneral = 0;
 
@@ -3742,9 +3827,13 @@
         const puestoTexto = getRoleDisplayName(roleKey);
         const tarifaHora = getRoleHourlyRate(roleKey);
         const horaEntradaTexto = normalizeHHMM(row.horaEntrada, "—");
-        const totalHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
+        const baseHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
+        const extraHorasPersona = sanitizeExtraHours(row.horasExtra);
+        const totalHorasPersona = baseHorasPersona + extraHorasPersona;
         const costePersona = totalHorasPersona * tarifaHora;
 
+        totalBaseGeneral += baseHorasPersona;
+        totalExtrasGeneral += extraHorasPersona;
         totalHorasGeneral += totalHorasPersona;
         totalCosteGeneral += costePersona;
 
@@ -3754,6 +3843,10 @@
             ? ""
             : "pill-ok";
 
+        const extraPill = extraHorasPersona > 0
+          ? `<span class="pill-mini pill-extra">+${formatHours(extraHorasPersona)}</span>`
+          : `<span style="color:var(--muted);font-size:12px;">0,00 h</span>`;
+
         return `
           <tr>
             <td><strong>${row.barraAsignada}</strong></td>
@@ -3761,6 +3854,8 @@
             <td><span class="pill-mini ${pillClass}">${puestoTexto}</span></td>
             <td><strong>${horaEntradaTexto}</strong></td>
             <td><strong>${horaSalida}</strong></td>
+            <td class="num-col">${formatHours(baseHorasPersona)}</td>
+            <td class="num-col">${extraPill}</td>
             <td class="num-col"><strong>${formatHours(totalHorasPersona)}</strong></td>
             <td class="num-col"><strong>${formatCurrencyEUR(costePersona)}</strong></td>
           </tr>
@@ -3777,6 +3872,8 @@
                 <th>Puesto</th>
                 <th>Hora entrada</th>
                 <th>Hora salida</th>
+                <th class="num-col">Horas base</th>
+                <th class="num-col">Extras</th>
                 <th class="num-col">Total horas</th>
                 <th class="num-col">Coste</th>
               </tr>
@@ -3785,6 +3882,8 @@
             <tfoot>
               <tr>
                 <td colspan="5">TOTAL CONVOCATORIA (${assignedRows.length} ${assignedRows.length === 1 ? "persona" : "personas"})</td>
+                <td class="num-col">${formatHours(totalBaseGeneral)}</td>
+                <td class="num-col">+${formatHours(totalExtrasGeneral)}</td>
                 <td class="num-col">${formatHours(totalHorasGeneral)}</td>
                 <td class="num-col">${formatCurrencyEUR(totalCosteGeneral)}</td>
               </tr>
@@ -3792,6 +3891,172 @@
           </table>
         </div>
       `;
+    }
+
+    function renderExtrasSheet() {
+      const wrap = document.getElementById("extrasSheetTableWrap");
+      const badge = document.getElementById("extrasTotalBadge");
+      const lockedBanner = document.getElementById("extrasLockedBanner");
+      const saveAllBtn = document.getElementById("saveAllExtrasBtn");
+      const horaSalida = state.schedule.end;
+      const assignedRows = getOrderedAssignedRows();
+      const matchTitle = state.activeMatch?.partido || getMatchCode();
+      const locked = isActiveMatchLocked();
+
+      if (lockedBanner) lockedBanner.classList.toggle("hidden", !locked);
+      if (saveAllBtn) saveAllBtn.disabled = locked;
+
+      const sumExtras = assignedRows.reduce((acc, r) => acc + sanitizeExtraHours(r.horasExtra), 0);
+      if (badge) badge.textContent = `+${formatHours(sumExtras)} extras`;
+
+      if (!assignedRows.length) {
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">No hay personal convocado en esta zona para ${matchTitle}.</div>`;
+        return;
+      }
+
+      const bodyHtml = assignedRows.map((row) => {
+        const empId = String(row.empleadoId);
+        const roleKey = normalizeRoleKey(row.puestoRol);
+        const puestoTexto = getRoleDisplayName(roleKey);
+        const horaEntradaTexto = normalizeHHMM(row.horaEntrada, "—");
+        const baseHoras = computeShiftHours(horaEntradaTexto, horaSalida);
+        const extraHoras = sanitizeExtraHours(row.horasExtra);
+        const totalHoras = baseHoras + extraHoras;
+
+        return `
+          <tr>
+            <td><strong>${row.barraAsignada}</strong></td>
+            <td>
+              <strong>${row.nombre}</strong>
+              <div style="font-size:11px;color:var(--muted);">#${row.ficha}</div>
+            </td>
+            <td><span class="pill-mini">${puestoTexto}</span></td>
+            <td class="num-col">${horaEntradaTexto} · ${horaSalida}</td>
+            <td class="num-col">${formatHours(baseHoras)}</td>
+            <td class="num-col">
+              <input id="extraInput_${empId}" class="extra-input" type="number" min="0" max="24" step="0.25"
+                value="${extraHoras}" ${locked ? "disabled" : ""} oninput="onExtraInputChange('${empId}', this.value)" />
+            </td>
+            <td class="num-col"><strong id="extraRowTotal_${empId}">${formatHours(totalHoras)}</strong></td>
+            <td style="text-align:right;">
+              <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="saveSingleExtraHours('${empId}')">${locked ? "Bloqueado" : "Guardar"}</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      wrap.innerHTML = `
+        <div class="table-scroll">
+          <table class="final-sheet-table">
+            <thead>
+              <tr>
+                <th>Ubicación</th>
+                <th>Persona</th>
+                <th>Puesto</th>
+                <th class="num-col">Tramo base</th>
+                <th class="num-col">Horas base</th>
+                <th class="num-col">Horas extras</th>
+                <th class="num-col">Total horas</th>
+                <th style="text-align:right;">Acción</th>
+              </tr>
+            </thead>
+            <tbody>${bodyHtml}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function onExtraInputChange(empleadoId, rawValue) {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar ni modificar horas extras.", "warn");
+        renderExtrasSheet();
+        return;
+      }
+      const empId = String(empleadoId);
+      const record = state.availabilities[empId];
+      if (!record) return;
+
+      const extraH = sanitizeExtraHours(rawValue);
+      record.horasExtra = extraH;
+
+      const baseH = computeShiftHours(record.horaEntrada, state.schedule.end);
+      const rowTotalEl = document.getElementById(`extraRowTotal_${empId}`);
+      if (rowTotalEl) {
+        rowTotalEl.textContent = formatHours(baseH + extraH);
+      }
+
+      const sumExtras = getOrderedAssignedRows().reduce((acc, r) => acc + sanitizeExtraHours(r.horasExtra), 0);
+      const badge = document.getElementById("extrasTotalBadge");
+      if (badge) badge.textContent = `+${formatHours(sumExtras)} extras`;
+    }
+
+    async function saveSingleExtraHours(empleadoId) {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar ni guardar horas extras.", "warn");
+        renderExtrasSheet();
+        return;
+      }
+
+      const empId = String(empleadoId);
+      const record = state.availabilities[empId];
+      if (!record) return;
+
+      const inputEl = document.getElementById(`extraInput_${empId}`);
+      const extraH = sanitizeExtraHours(inputEl ? inputEl.value : record.horasExtra);
+      record.horasExtra = extraH;
+      if (inputEl) inputEl.value = extraH;
+
+      const matchCode = getMatchCode();
+      const { error } = await sbClient
+        .from("convocatorias")
+        .update({ horas_extra: extraH })
+        .eq("partido_id", matchCode)
+        .eq("empleado_id", record.empleadoId);
+
+      if (error) {
+        showBanner("extrasMsg", `Error guardando horas extras de ${record.nombre}: ${error.message}`, "err");
+        return;
+      }
+
+      renderExtrasSheet();
+      showBanner("extrasMsg", `Guardadas ${formatHours(extraH)} extras para ${record.nombre} en el fichero.`, "ok");
+    }
+
+    async function saveAllExtraHours() {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar ni guardar horas extras.", "warn");
+        renderExtrasSheet();
+        return;
+      }
+
+      const rows = getOrderedAssignedRows();
+      if (!rows.length) {
+        showBanner("extrasMsg", "No hay convocados para guardar horas extras.", "warn");
+        return;
+      }
+
+      const matchCode = getMatchCode();
+      let savedCount = 0;
+
+      for (const row of rows) {
+        const empId = String(row.empleadoId);
+        const inputEl = document.getElementById(`extraInput_${empId}`);
+        const extraH = sanitizeExtraHours(inputEl ? inputEl.value : row.horasExtra);
+        row.horasExtra = extraH;
+
+        const { error } = await sbClient
+          .from("convocatorias")
+          .update({ horas_extra: extraH })
+          .eq("partido_id", matchCode)
+          .eq("empleado_id", row.empleadoId);
+
+        if (!error) {
+          savedCount += 1;
+        }
+      }
+
+      renderExtrasSheet();
+      showBanner("extrasMsg", `Horas extras actualizadas (${savedCount} ${savedCount === 1 ? "ficha" : "fichas"}) en el fichero del partido.`, "ok");
     }
 
     function renderSignSheet() {
@@ -3812,7 +4077,9 @@
         const roleKey = normalizeRoleKey(row.puestoRol);
         const puestoTexto = getRoleDisplayName(roleKey);
         const horaEntradaTexto = normalizeHHMM(row.horaEntrada, "—");
-        const totalHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
+        const baseHorasPersona = computeShiftHours(horaEntradaTexto, horaSalida);
+        const extraHorasPersona = sanitizeExtraHours(row.horasExtra);
+        const totalHorasPersona = baseHorasPersona + extraHorasPersona;
 
         const pillClass = roleKey === "encargado_zona"
           ? "pill-zone"
