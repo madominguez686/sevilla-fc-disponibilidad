@@ -114,6 +114,11 @@
       color: #92400e;
     }
 
+    .badge-bloqueado {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
     h1 {
       margin: 0;
       font-size: 20px;
@@ -209,6 +214,20 @@
       color: var(--sfc-dark);
     }
 
+    .match-chip-btn.locked-chip {
+      border-style: dashed;
+      border-color: #9ca3af;
+      background: #f3f4f6;
+      color: #4b5563;
+    }
+
+    .match-chip-btn.locked-chip.active {
+      border-style: solid;
+      border-color: #4b5563;
+      background: #e5e7eb;
+      color: #111827;
+    }
+
     .schedule-override-panel {
       margin-top: 12px;
       padding: 12px;
@@ -289,6 +308,13 @@
       font-size: 13px;
       background: #fff;
       color: var(--text);
+    }
+
+    input:disabled,
+    select:disabled {
+      background: #f3f4f6;
+      color: #6b7280;
+      cursor: not-allowed;
     }
 
     .form-grid-2 {
@@ -421,6 +447,17 @@
       background: var(--warn-soft);
     }
 
+    .locked-match-banner {
+      margin-top: 12px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #1e293b;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
     .drop-alert-box {
       margin-top: 10px;
       padding: 11px 13px;
@@ -496,6 +533,11 @@
       cursor: pointer;
     }
 
+    .choice-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
     .choice-btn.active-yes {
       border-color: var(--ok);
       background: var(--ok-soft);
@@ -525,6 +567,11 @@
       color: #374151;
       cursor: pointer;
       text-align: center;
+    }
+
+    .scope-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
 
     .scope-btn.active {
@@ -563,7 +610,7 @@
     }
 
     .primary-btn:hover { background: var(--sfc-dark); }
-    .primary-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+    .primary-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
     .secondary-btn {
       width: 100%;
@@ -589,6 +636,11 @@
       cursor: pointer;
     }
 
+    .mini-toggle-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     .save-slot-btn {
       padding: 9px 12px;
       border: none;
@@ -602,6 +654,10 @@
     }
 
     .save-slot-btn:hover { background: var(--sfc-dark); }
+    .save-slot-btn:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
 
     .status-banner {
       margin-top: 12px;
@@ -633,6 +689,7 @@
     .pill-zone { background: #fef3c7; color: #92400e; }
     .pill-no { background: var(--bad-soft); color: #991b1b; }
     .pill-pend { background: #fef3c7; color: #92400e; }
+    .pill-lock { background: #e5e7eb; color: #374151; }
 
     .zone-workspace {
       display: grid;
@@ -1059,36 +1116,38 @@
           </div>
         </div>
 
-        <div class="field-gap">
-          <label id="empQuestionLabel">¿Estás disponible para el partido seleccionado?</label>
-          <div class="choice-group">
-            <button id="btnYes" class="choice-btn" type="button" onclick="setAvailable(true)">Sí, disponible</button>
-            <button id="btnNo" class="choice-btn" type="button" onclick="setAvailable(false)">No disponible</button>
-          </div>
-        </div>
-
-        <div id="availabilityDetailSection" class="field-gap">
-          <label>Tipo de disponibilidad</label>
-          <div class="avail-scope-grid">
-            <button id="btnScopeTotal" class="scope-btn" type="button" onclick="setAvailabilityScope('total')">
-              Disponibilidad total
-            </button>
-            <button id="btnScopeSince" class="scope-btn" type="button" onclick="setAvailabilityScope('desde')">
-              Disponibilidad desde las
-            </button>
-          </div>
-
-          <div id="sinceHourBox" class="since-box hidden">
-            <label for="sinceHourSelect" style="margin: 0;">Disponibilidad desde las (tramos cada 15 min)</label>
-            <div class="since-row">
-              <span style="font-size: 12px; color: var(--muted);">Indica a partir de qué hora puedes incorporarte:</span>
-              <select id="sinceHourSelect" onchange="onSinceHourChange(this.value)"></select>
+        <div id="empFormControlsWrap">
+          <div class="field-gap">
+            <label id="empQuestionLabel">¿Estás disponible para el partido seleccionado?</label>
+            <div class="choice-group">
+              <button id="btnYes" class="choice-btn" type="button" onclick="setAvailable(true)">Sí, disponible</button>
+              <button id="btnNo" class="choice-btn" type="button" onclick="setAvailable(false)">No disponible</button>
             </div>
           </div>
-        </div>
 
-        <button class="primary-btn" type="button" onclick="saveMyAvailability()">Guardar mi disponibilidad</button>
-        <button class="secondary-btn" type="button" onclick="refreshEmployeeConvocatoria()">Actualizar estado de convocatoria</button>
+          <div id="availabilityDetailSection" class="field-gap">
+            <label>Tipo de disponibilidad</label>
+            <div class="avail-scope-grid">
+              <button id="btnScopeTotal" class="scope-btn" type="button" onclick="setAvailabilityScope('total')">
+                Disponibilidad total
+              </button>
+              <button id="btnScopeSince" class="scope-btn" type="button" onclick="setAvailabilityScope('desde')">
+                Disponibilidad desde las
+              </button>
+            </div>
+
+            <div id="sinceHourBox" class="since-box hidden">
+              <label for="sinceHourSelect" style="margin: 0;">Disponibilidad desde las (tramos cada 15 min)</label>
+              <div class="since-row">
+                <span style="font-size: 12px; color: var(--muted);">Indica a partir de qué hora puedes incorporarte:</span>
+                <select id="sinceHourSelect" onchange="onSinceHourChange(this.value)"></select>
+              </div>
+            </div>
+          </div>
+
+          <button id="saveAvailBtn" class="primary-btn" type="button" onclick="saveMyAvailability()">Guardar mi disponibilidad</button>
+          <button class="secondary-btn" type="button" onclick="refreshEmployeeConvocatoria()">Actualizar estado de convocatoria</button>
+        </div>
 
         <div class="field-gap" style="border-top: 1px solid var(--border); padding-top: 12px;">
           <label for="newEmpPassword">Cambiar mi contraseña</label>
@@ -1142,6 +1201,10 @@
               </div>
             </div>
 
+            <div id="zoneLockedBanner" class="locked-match-banner hidden">
+              Partido cerrado/bloqueado por Administración: puedes consultar la disponibilidad y configuración de personal de este partido, pero no modificar datos.
+            </div>
+
             <div id="scheduleOverridePanel" class="schedule-override-panel hidden">
               <div style="font-size: 12px; font-weight: 800; color: var(--text);">
                 Ajuste puntual de horas del partido (excepción sobre configuración base)
@@ -1176,7 +1239,7 @@
                   <span>Partido de alto riesgo</span>
                 </label>
 
-                <button class="mini-toggle-btn" type="button" onclick="resetScheduleToDefault()">Restablecer partido</button>
+                <button id="resetScheduleBtn" class="mini-toggle-btn" type="button" onclick="resetScheduleToDefault()">Restablecer partido</button>
               </div>
             </div>
 
@@ -1237,7 +1300,7 @@
           <div class="card">
             <h2 style="margin: 0 0 4px; font-size: 16px;">Programar / Editar partido</h2>
             <p style="margin: 0 0 12px; font-size: 12px; color: var(--muted);">
-              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados.
+              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados. Al marcar <strong>Partido cerrado / bloqueado</strong>, se bloquean cambios y desaparece de disponibilidad para empleados.
             </p>
 
             <div class="form-grid-2">
@@ -1286,6 +1349,11 @@
                 <input id="admConfirmedChk" type="checkbox" style="width: 16px; height: 16px; cursor: pointer;" />
                 <span>Horario fijado / confirmado (habilitado para empleados y encargados)</span>
               </label>
+
+              <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-size: 12px; font-weight: 800; color: var(--bad);">
+                <input id="admLockedChk" type="checkbox" style="width: 16px; height: 16px; cursor: pointer;" />
+                <span>Partido cerrado / bloqueado (sin cambios; oculto a empleados; consulta para encargados)</span>
+              </label>
             </div>
 
             <button class="primary-btn" type="button" onclick="saveMatchFromAdmin()">Guardar partido</button>
@@ -1298,7 +1366,7 @@
               <div>
                 <h2 style="margin: 0; font-size: 16px;">Calendario de partidos programados</h2>
                 <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                  Selecciona un partido para editarlo o alternar rápidamente su estado de horario fijado.
+                  Selecciona un partido para editarlo, fijar horario o bloquear/desbloquear partidos pasados.
                 </p>
               </div>
               <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar lista</button>
@@ -1387,6 +1455,7 @@
         finalizacion: "22:45",
         altoRiesgo: false,
         horarioConfirmado: true,
+        bloqueado: false,
         orden: 1
       },
       {
@@ -1399,6 +1468,7 @@
         finalizacion: "20:15",
         altoRiesgo: false,
         horarioConfirmado: true,
+        bloqueado: false,
         orden: 2
       }
     ];
@@ -1593,10 +1663,19 @@
       return `sfc_conv_visible_${matchCode}`;
     }
 
+    function getLockedStorageKey(matchCode = getMatchCode()) {
+      return `sfc_match_locked_${matchCode}`;
+    }
+
+    function isActiveMatchLocked() {
+      return Boolean(state.bloqueado || state.activeMatch?.bloqueado);
+    }
+
     let state = {
       matches: [...DEFAULT_MATCHES],
       activeMatch: { ...DEFAULT_MATCHES[0] },
       confirmado: DEFAULT_MATCHES[0].horarioConfirmado,
+      bloqueado: DEFAULT_MATCHES[0].bloqueado,
       altoRiesgo: DEFAULT_MATCHES[0].altoRiesgo,
       horaInicio: DEFAULT_MATCHES[0].horaInicio,
       schedule: {
@@ -1655,12 +1734,20 @@
     }
 
     function mapMatchRow(row, index = 0) {
+      const codigo = String(row.codigo ?? `PARTIDO_${index + 1}`);
       const start = normalizeHHMM(row.hora_inicio ?? row.horaInicio, "21:00");
       const highRisk = Boolean(row.alto_riesgo ?? row.altoRiesgo);
       const defaults = buildDefaultSchedule(start, highRisk);
+      const localLocked = localStorage.getItem(getLockedStorageKey(codigo)) === "true";
+      const isLocked = row.bloqueado !== undefined && row.bloqueado !== null
+        ? Boolean(row.bloqueado)
+        : row.cerrado !== undefined && row.cerrado !== null
+          ? Boolean(row.cerrado)
+          : localLocked;
+
       return {
         id: row.id ?? null,
-        codigo: String(row.codigo ?? `PARTIDO_${index + 1}`),
+        codigo,
         partido: row.partido ?? row.titulo ?? "Partido sin título",
         fechaTexto: row.fecha_texto ?? row.fechaTexto ?? start,
         horaInicio: start,
@@ -1669,6 +1756,7 @@
         finalizacion: normalizeHHMM(row.finalizacion, defaults.end),
         altoRiesgo: highRisk,
         horarioConfirmado: Boolean(row.horario_confirmado ?? row.horarioConfirmado),
+        bloqueado: isLocked,
         orden: Number(row.orden_calendario ?? row.orden ?? index + 1)
       };
     }
@@ -1682,7 +1770,7 @@
       if (!error && Array.isArray(data) && data.length) {
         state.matches = data.map((row, idx) => mapMatchRow(row, idx));
       } else {
-        state.matches = [...DEFAULT_MATCHES];
+        state.matches = DEFAULT_MATCHES.map((m, idx) => mapMatchRow(m, idx));
       }
 
       const currentCode = state.activeMatch?.codigo;
@@ -1700,16 +1788,24 @@
     }
 
     function getVisibleMatchesForCurrentUser() {
-      if (state.currentUser && isAdminRole(state.currentUser.rol)) {
+      if (!state.currentUser) {
+        return state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado);
+      }
+      if (isAdminRole(state.currentUser.rol)) {
         return state.matches;
       }
-      const confirmed = state.matches.filter((m) => m.horarioConfirmado);
-      return confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
+      if (isZoneManagerRole(state.currentUser.rol)) {
+        const confirmed = state.matches.filter((m) => m.horarioConfirmado);
+        return confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
+      }
+      // Empleados: solo partidos con horario fijado y NO bloqueados/cerrados
+      return state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado);
     }
 
     function applyActiveMatch(matchObj) {
       state.activeMatch = { ...matchObj };
       state.confirmado = Boolean(matchObj.horarioConfirmado);
+      state.bloqueado = Boolean(matchObj.bloqueado);
       state.altoRiesgo = Boolean(matchObj.altoRiesgo);
       state.horaInicio = normalizeHHMM(matchObj.horaInicio, "21:00");
       state.schedule = {
@@ -1728,6 +1824,11 @@
     async function selectMatchByCode(codigo) {
       const target = state.matches.find((m) => m.codigo === codigo);
       if (!target) return;
+
+      if (state.currentUser && !isAdminRole(state.currentUser.rol) && !isZoneManagerRole(state.currentUser.rol) && target.bloqueado) {
+        showBanner("empMsg", "Este partido está bloqueado/cerrado y ya no está disponible para indicar disponibilidad.", "warn");
+        return;
+      }
 
       applyActiveMatch(target);
 
@@ -1756,30 +1857,33 @@
       if (!chipsWrap) return;
 
       const isAdmin = state.currentUser && isAdminRole(state.currentUser.rol);
+      const isZone = state.currentUser && isZoneManagerRole(state.currentUser.rol);
       const list = getVisibleMatchesForCurrentUser();
 
       badge.textContent = `${list.length} ${list.length === 1 ? "partido" : "partidos"}`;
       if (isAdmin) {
         titleEl.textContent = "Partidos programados";
         subEl.textContent = "Selecciona un partido para revisar su supervisión o editarlo.";
+      } else if (isZone) {
+        titleEl.textContent = "Partidos con horario fijado (incluye cerrados en consulta)";
+        subEl.textContent = "Elige el partido para montar convocatoria o consultar una convocatoria ya cerrada.";
       } else {
-        titleEl.textContent = "Partidos con horario fijado";
-        subEl.textContent = state.currentUser && isZoneManagerRole(state.currentUser.rol)
-          ? "Elige el partido fijado cuya convocatoria quieres preparar o consultar."
-          : "Indica y guarda tu disponibilidad en cada partido con horario fijado.";
+        titleEl.textContent = "Partidos disponibles para responder";
+        subEl.textContent = "Solo se muestran los partidos abiertos con horario fijado.";
       }
 
       if (!list.length) {
-        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos con horario fijado todavía.</div>`;
+        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos disponibles en este momento.</div>`;
         return;
       }
 
       chipsWrap.innerHTML = list.map((m) => {
         const active = m.codigo === state.activeMatch?.codigo ? "active" : "";
+        const lockTag = m.bloqueado ? " · Cerrado" : "";
         const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
         return `
-          <button class="match-chip-btn ${active}" type="button" onclick="selectMatchByCode('${m.codigo}')">
-            ${m.partido} · ${m.horaInicio} (${fixedTag})
+          <button class="match-chip-btn ${active} ${m.bloqueado ? "locked-chip" : ""}" type="button" onclick="selectMatchByCode('${m.codigo}')">
+            ${m.partido} · ${m.horaInicio} (${fixedTag}${lockTag})
           </button>
         `;
       }).join("");
@@ -1857,7 +1961,10 @@
       populateScheduleSelects();
 
       const badge = document.getElementById("confirmBadge");
-      if (state.confirmado) {
+      if (state.bloqueado) {
+        badge.textContent = "Partido cerrado";
+        badge.className = "badge badge-bloqueado";
+      } else if (state.confirmado) {
         badge.textContent = "Horario fijado";
         badge.className = "badge badge-confirmado";
       } else {
@@ -1867,6 +1974,10 @@
     }
 
     function toggleScheduleEditor() {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado: no se pueden modificar sus horas.", "warn");
+        return;
+      }
       state.scheduleEditorOpen = !state.scheduleEditorOpen;
       const panel = document.getElementById("scheduleOverridePanel");
       if (panel) {
@@ -1876,6 +1987,7 @@
     }
 
     function onScheduleFieldChange(field, value) {
+      if (isActiveMatchLocked()) return;
       const clean = normalizeHHMM(value, "21:00");
       if (field === "start") {
         state.horaInicio = clean;
@@ -1896,6 +2008,7 @@
     }
 
     function toggleHighRiskMode(isHighRisk) {
+      if (isActiveMatchLocked()) return;
       state.altoRiesgo = Boolean(isHighRisk);
       state.schedule = buildDefaultSchedule(state.schedule.start || state.horaInicio, state.altoRiesgo);
       renderMatchDoors();
@@ -1909,6 +2022,7 @@
     }
 
     function resetScheduleToDefault() {
+      if (isActiveMatchLocked()) return;
       const base = state.activeMatch || DEFAULT_MATCHES[0];
       state.altoRiesgo = Boolean(base.altoRiesgo);
       state.horaInicio = normalizeHHMM(base.horaInicio, "21:00");
@@ -2132,6 +2246,7 @@
       document.getElementById("admPartidoFecha").value = "";
       document.getElementById("admHighRiskChk").checked = false;
       document.getElementById("admConfirmedChk").checked = false;
+      document.getElementById("admLockedChk").checked = false;
       state.adminFormSchedule = buildDefaultSchedule("21:00", false);
       populateAdminScheduleSelects();
     }
@@ -2143,6 +2258,7 @@
       document.getElementById("admPartidoFecha").value = matchObj.fechaTexto || "";
       document.getElementById("admHighRiskChk").checked = Boolean(matchObj.altoRiesgo);
       document.getElementById("admConfirmedChk").checked = Boolean(matchObj.horarioConfirmado);
+      document.getElementById("admLockedChk").checked = Boolean(matchObj.bloqueado);
       state.adminFormSchedule = {
         open: normalizeHHMM(matchObj.apertura, "20:00"),
         start: normalizeHHMM(matchObj.horaInicio, "21:00"),
@@ -2175,6 +2291,7 @@
       const fechaTexto = document.getElementById("admPartidoFecha").value.trim() || `${partido} · ${state.adminFormSchedule.start}`;
       const altoRiesgo = Boolean(document.getElementById("admHighRiskChk").checked);
       const horarioConfirmado = Boolean(document.getElementById("admConfirmedChk").checked);
+      const bloqueado = Boolean(document.getElementById("admLockedChk").checked);
 
       if (!codigo || !partido) {
         showBanner("admMsg", "Indica al menos el código y el nombre del partido.", "warn");
@@ -2194,8 +2311,11 @@
         finalizacion: state.adminFormSchedule.end,
         altoRiesgo,
         horarioConfirmado,
+        bloqueado,
         orden: ordenCalendario
       };
+
+      localStorage.setItem(getLockedStorageKey(codigo), String(bloqueado));
 
       const { error } = await sbClient
         .from("partidos")
@@ -2209,6 +2329,7 @@
           finalizacion: record.finalizacion,
           alto_riesgo: record.altoRiesgo,
           horario_confirmado: record.horarioConfirmado,
+          bloqueado: record.bloqueado,
           orden_calendario: record.orden
         }, { onConflict: "codigo" });
 
@@ -2228,7 +2349,7 @@
       if (error) {
         showBanner(
           "admMsg",
-          `Partido guardado en sesión. Si aún no creaste la tabla "partidos" en Supabase, ejecútala para persistirlo (${error.message}).`,
+          `Partido guardado (${bloqueado ? "CERRADO/BLOQUEADO" : "ABIERTO"}). Añade la columna "bloqueado" (boolean) en "partidos" para sincronizarlo en BD (${error.message}).`,
           "warn"
         );
         return;
@@ -2236,7 +2357,7 @@
 
       showBanner(
         "admMsg",
-        `Partido ${record.partido} (${record.codigo}) guardado${horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        `Partido ${record.partido} (${record.codigo}) guardado${bloqueado ? " como CERRADO / BLOQUEADO" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
         "ok"
       );
     }
@@ -2259,6 +2380,33 @@
       renderMatchSelectorChips();
     }
 
+    async function toggleMatchLockedQuick(codigo, locked) {
+      const target = state.matches.find((m) => m.codigo === codigo);
+      if (!target) return;
+
+      target.bloqueado = Boolean(locked);
+      localStorage.setItem(getLockedStorageKey(codigo), String(target.bloqueado));
+
+      await sbClient
+        .from("partidos")
+        .update({ bloqueado: target.bloqueado })
+        .eq("codigo", codigo);
+
+      if (state.activeMatch?.codigo === codigo) {
+        applyActiveMatch(target);
+        fillAdminFormWithMatch(target);
+      }
+      renderAdminMatchesList();
+      renderMatchSelectorChips();
+      showBanner(
+        "admMsg",
+        target.bloqueado
+          ? `Partido ${target.partido} BLOQUEADO: sin cambios permitidos y oculto a empleados.`
+          : `Partido ${target.partido} DESBLOQUEADO.`,
+        "ok"
+      );
+    }
+
     function renderAdminMatchesList() {
       const wrap = document.getElementById("adminMatchesListWrap");
       if (!wrap) return;
@@ -2272,6 +2420,9 @@
         const statusPill = m.horarioConfirmado
           ? `<span class="pill-mini pill-ok">Horario fijado</span>`
           : `<span class="pill-mini pill-pend">Pendiente fijar</span>`;
+        const lockPill = m.bloqueado
+          ? `<span class="pill-mini pill-lock">Cerrado / Bloqueado</span>`
+          : `<span class="pill-mini pill-ok">Abierto</span>`;
         const riskPill = m.altoRiesgo ? ` · <span style="color:var(--bad);font-weight:700;">Alto riesgo</span>` : "";
 
         return `
@@ -2284,8 +2435,16 @@
               <div style="font-size:12px;font-weight:700;">Inicio ${m.horaInicio}</div>
               <div style="font-size:11px;color:var(--muted);">Ap. ${m.apertura} · Desc. ${m.descanso} · Fin ${m.finalizacion}</div>
             </td>
-            <td>${statusPill}</td>
+            <td>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                ${statusPill}
+                ${lockPill}
+              </div>
+            </td>
             <td style="text-align:right;white-space:nowrap;">
+              <button class="mini-toggle-btn" type="button" onclick="toggleMatchLockedQuick('${m.codigo}', ${!m.bloqueado})">
+                ${m.bloqueado ? "Desbloquear" : "Bloquear partido"}
+              </button>
               <button class="mini-toggle-btn" type="button" onclick="toggleMatchConfirmedQuick('${m.codigo}', ${!m.horarioConfirmado})">
                 ${m.horarioConfirmado ? "Quitar fijado" : "Fijar horario"}
               </button>
@@ -2806,7 +2965,32 @@
       showBanner("encMsg", "Datos actualizados desde Supabase.", "ok");
     }
 
+    function applyZoneLockState() {
+      const locked = isActiveMatchLocked();
+      const banner = document.getElementById("zoneLockedBanner");
+      const chk = document.getElementById("convocatoriaVisibleCheckbox");
+      const toggleSchedBtn = document.getElementById("toggleScheduleEditorBtn");
+      const resetSchedBtn = document.getElementById("resetScheduleBtn");
+      const hrChk = document.getElementById("highRiskCheckbox");
+
+      if (banner) banner.classList.toggle("hidden", !locked);
+      if (chk) chk.disabled = locked;
+      if (toggleSchedBtn) toggleSchedBtn.disabled = locked;
+      if (resetSchedBtn) resetSchedBtn.disabled = locked;
+      if (hrChk) hrChk.disabled = locked;
+      ["editOpenSelect", "editStartSelect", "editHalftimeSelect", "editEndSelect"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = locked;
+      });
+      if (locked) {
+        state.scheduleEditorOpen = false;
+        const panel = document.getElementById("scheduleOverridePanel");
+        if (panel) panel.classList.add("hidden");
+      }
+    }
+
     function renderVisibilityControl() {
+      applyZoneLockState();
       const bar = document.getElementById("visibilityControlBar");
       const chk = document.getElementById("convocatoriaVisibleCheckbox");
       const title = document.getElementById("visibilityTitle");
@@ -2818,6 +3002,13 @@
 
       bar.classList.toggle("is-visible", visible);
       bar.classList.toggle("is-hidden", !visible);
+
+      if (isActiveMatchLocked()) {
+        title.textContent = `Partido cerrado (${visible ? "Convocatoria visible" : "Convocatoria oculta"})`;
+        desc.textContent = "Solo consulta: no se permiten cambios en la convocatoria ni en la visibilidad de este partido.";
+        toggleLabel.textContent = visible ? "Visible (bloqueado)" : "Oculta (bloqueado)";
+        return;
+      }
 
       if (visible) {
         title.textContent = "Convocatoria VISIBLE para el personal";
@@ -2831,6 +3022,11 @@
     }
 
     async function toggleConvocatoriaVisibility(isVisible) {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado: no se puede cambiar la visibilidad.", "warn");
+        renderVisibilityControl();
+        return;
+      }
       const matchCode = getMatchCode();
       state.convocatoriaVisible = Boolean(isVisible);
       localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
@@ -2861,6 +3057,7 @@
 
     function renderDropAlerts() {
       const box = document.getElementById("dropAlertsBox");
+      const locked = isActiveMatchLocked();
       const activeAlerts = (state.dropAlerts || []).filter((a) => !a.cubierto);
 
       if (!activeAlerts.length) {
@@ -2875,7 +3072,7 @@
           <div>
             <strong>AVISO DE BAJA:</strong> ${a.nombre} (#${a.ficha}) ha cambiado a <strong>NO DISPONIBLE</strong> · Puesto liberado: <strong>${a.barra}</strong> (${a.hora}).
           </div>
-          <button class="mini-toggle-btn" type="button" onclick="dismissDropAlert('${a.empleadoId}')">Marcar visto</button>
+          <button class="mini-toggle-btn" type="button" ${locked ? "disabled" : ""} onclick="dismissDropAlert('${a.empleadoId}')">Marcar visto</button>
         </div>
       `).join("");
 
@@ -2883,6 +3080,10 @@
     }
 
     async function dismissDropAlert(empleadoId) {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado: no se pueden modificar avisos.", "warn");
+        return;
+      }
       const matchCode = getMatchCode();
       const target = (state.dropAlerts || []).find(
         (a) => !a.cubierto && String(a.empleadoId) === String(empleadoId)
@@ -3032,6 +3233,14 @@
       document.getElementById("empFichaBadge").textContent = `Ficha #${user.ficha}`;
       document.getElementById("empMsg").className = "status-banner";
 
+      const locked = isActiveMatchLocked();
+      document.getElementById("btnYes").disabled = locked;
+      document.getElementById("btnNo").disabled = locked;
+      document.getElementById("btnScopeTotal").disabled = locked;
+      document.getElementById("btnScopeSince").disabled = locked;
+      document.getElementById("sinceHourSelect").disabled = locked;
+      document.getElementById("saveAvailBtn").disabled = locked;
+
       const prev = user.id ? state.availabilities[String(user.id)] : null;
       state.draftAvailable = prev ? prev.disponible : null;
       const parsed = parseAvailabilityFromStored(prev?.margen, prev?.disponible !== false);
@@ -3041,9 +3250,17 @@
       renderEmployeeConvocatoriaStatus();
       renderChoiceButtons();
       renderAvailabilityScope();
+
+      if (locked) {
+        showBanner("empMsg", "Este partido ha sido cerrado por Administración y no admite cambios.", "warn");
+      }
     }
 
     function setAvailable(val) {
+      if (isActiveMatchLocked()) {
+        showBanner("empMsg", "Este partido está bloqueado: no se puede modificar tu disponibilidad.", "warn");
+        return;
+      }
       state.draftAvailable = val;
       if (val === true && !state.draftScope) {
         state.draftScope = "total";
@@ -3053,6 +3270,7 @@
     }
 
     function setAvailabilityScope(scope) {
+      if (isActiveMatchLocked()) return;
       state.draftScope = scope === "desde" ? "desde" : "total";
       renderAvailabilityScope();
     }
@@ -3088,6 +3306,10 @@
     async function saveMyAvailability() {
       const user = state.currentUser;
       if (!user) return;
+      if (isActiveMatchLocked()) {
+        showBanner("empMsg", "Este partido está bloqueado/cerrado: no se permiten cambios.", "warn");
+        return;
+      }
       if (state.draftAvailable === null) {
         showBanner("empMsg", "Selecciona si estás disponible o no disponible.", "warn");
         return;
@@ -3274,6 +3496,7 @@
     }
 
     function rebuildSlotsForPost(barra, newEncCount, newCamCount) {
+      if (isActiveMatchLocked()) return;
       const cfg = ensurePostConfig(barra);
       const safeEnc = Math.max(0, Math.min(10, parseInt(newEncCount, 10) || 0));
       const safeCam = Math.max(0, Math.min(20, parseInt(newCamCount, 10) || 0));
@@ -3295,6 +3518,11 @@
     }
 
     function onHeadcountChange(barra, type, value) {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado: no se puede modificar el personal por puesto.", "warn");
+        renderPostsAssembly();
+        return;
+      }
       const cfg = ensurePostConfig(barra);
       if (type === "enc") {
         rebuildSlotsForPost(barra, value, cfg.camCount);
@@ -3305,6 +3533,7 @@
     }
 
     function onSlotEmployeeChange(barra, slotIndex, empleadoId) {
+      if (isActiveMatchLocked()) return;
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].empleadoId = empleadoId;
@@ -3315,12 +3544,17 @@
     }
 
     function onSlotHourChange(barra, slotIndex, hora) {
+      if (isActiveMatchLocked()) return;
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
     }
 
     async function savePostSlot(barra, slotIndex) {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado/cerrado: no se permiten cambios.", "warn");
+        return;
+      }
       const matchCode = getMatchCode();
       const cfg = ensurePostConfig(barra);
       const slot = cfg.slots[slotIndex];
@@ -3379,6 +3613,7 @@
       const container = document.getElementById("postsAssemblyList");
       const posts = getPostsForZone(state.currentUser?.zona);
       const disponibles = getAvailableEmployees();
+      const locked = isActiveMatchLocked();
 
       if (!posts.length) {
         container.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:10px 0;">No hay puestos configurados para esta zona.</div>`;
@@ -3424,13 +3659,13 @@
           return `
             <div class="slot-row ${isFreeSlot ? "free-slot" : ""}">
               <span class="${roleClass}">${roleLabel}</span>
-              <select onchange="onSlotEmployeeChange('${post.barra}', ${sIdx}, this.value)">
+              <select ${locked ? "disabled" : ""} onchange="onSlotEmployeeChange('${post.barra}', ${sIdx}, this.value)">
                 ${empOptions}
               </select>
-              <select onchange="onSlotHourChange('${post.barra}', ${sIdx}, this.value)">
+              <select ${locked ? "disabled" : ""} onchange="onSlotHourChange('${post.barra}', ${sIdx}, this.value)">
                 ${hourOptions}
               </select>
-              <button class="save-slot-btn" type="button" onclick="savePostSlot('${post.barra}', ${sIdx})">Guardar</button>
+              <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
             </div>
           `;
         }).join("");
@@ -3446,12 +3681,12 @@
               <div class="headcount-controls">
                 <div class="hc-box">
                   <span>Encargados</span>
-                  <input type="number" min="0" max="10" value="${cfg.encCount}"
+                  <input type="number" min="0" max="10" value="${cfg.encCount}" ${locked ? "disabled" : ""}
                     onchange="onHeadcountChange('${post.barra}', 'enc', this.value)" />
                 </div>
                 <div class="hc-box">
                   <span>Camareros</span>
-                  <input type="number" min="0" max="20" value="${cfg.camCount}"
+                  <input type="number" min="0" max="20" value="${cfg.camCount}" ${locked ? "disabled" : ""}
                     onchange="onHeadcountChange('${post.barra}', 'cam', this.value)" />
                 </div>
               </div>
