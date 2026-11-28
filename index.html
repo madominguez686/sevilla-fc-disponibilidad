@@ -1089,6 +1089,13 @@
 
         <button class="primary-btn" type="button" onclick="saveMyAvailability()">Guardar mi disponibilidad</button>
         <button class="secondary-btn" type="button" onclick="refreshEmployeeConvocatoria()">Actualizar estado de convocatoria</button>
+
+        <div class="field-gap" style="border-top: 1px solid var(--border); padding-top: 12px;">
+          <label for="newEmpPassword">Cambiar mi contraseña</label>
+          <input id="newEmpPassword" type="password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 6 caracteres)" />
+          <button class="secondary-btn" type="button" onclick="changeMyPassword()">Actualizar mi contraseña</button>
+        </div>
+
         <div id="empMsg" class="status-banner"></div>
       </div>
 
@@ -2989,6 +2996,26 @@
       await loadExistingAvailabilityForUser(state.currentUser);
       renderEmployeeConvocatoriaStatus();
       showBanner("empMsg", "Estado de convocatoria actualizado.", "ok");
+    }
+
+    async function changeMyPassword() {
+      const input = document.getElementById("newEmpPassword");
+      const newPassword = (input?.value || "").trim();
+
+      if (newPassword.length < 6) {
+        showBanner("empMsg", "La nueva contraseña debe tener al menos 6 caracteres.", "warn");
+        return;
+      }
+
+      const { error } = await sbClient.auth.updateUser({ password: newPassword });
+
+      if (error) {
+        showBanner("empMsg", `No se pudo cambiar la contraseña: ${error.message}`, "err");
+        return;
+      }
+
+      if (input) input.value = "";
+      showBanner("empMsg", "Contraseña actualizada correctamente. Úsala en tu próximo inicio de sesión.", "ok");
     }
 
     function getDraftAvailabilityLabel() {
