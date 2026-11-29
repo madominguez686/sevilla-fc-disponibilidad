@@ -542,6 +542,23 @@
       color: #6b7280;
     }
 
+    .upcoming-panel {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+    }
+
+    .upcoming-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
     .choice-group {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -723,6 +740,7 @@
     .pill-pend { background: #fef3c7; color: #92400e; }
     .pill-lock { background: #fee2e2; color: #991b1b; }
     .pill-extra { background: #dbeafe; color: #1e40af; }
+    .pill-future { background: #e0e7ff; color: #3730a3; }
 
     .zone-workspace {
       display: grid;
@@ -1360,7 +1378,7 @@
           <div class="card">
             <h2 style="margin: 0 0 4px; font-size: 16px;">Programar / Editar partido</h2>
             <p style="margin: 0 0 12px; font-size: 12px; color: var(--muted);">
-              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados. Al marcar <strong>Partido cerrado / bloqueado</strong>, se bloquea todo (convocatoria, disponibilidad y horas extras).
+              Al marcar <strong>Horario fijado</strong>, el partido pasa a estar disponible para la respuesta de empleados y convocatoria de encargados. Al marcar <strong>Partido cerrado / bloqueado</strong>, se bloquea todo (convocatoria, disponibilidad y extras).
             </p>
 
             <div class="form-grid-2">
@@ -1430,13 +1448,15 @@
                 </p>
               </div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button id="toggleAdminUpcomingBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Futuros encuentros (0)</button>
                 <button id="toggleAdminLockedBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar bloqueados</button>
                 <button id="toggleAdminCalendarBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminCalendarCard()">Minimizar lista</button>
-                <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar</button>
+                <button class="mini-toggle-btn" type="button" onclick="refreshAdminCalendarAndNormas()">Actualizar</button>
               </div>
             </div>
 
             <div id="adminCalendarBody">
+              <div id="adminUpcomingMatchesWrap" class="upcoming-panel hidden"></div>
               <div id="adminMatchesListWrap" class="table-scroll"></div>
             </div>
           </div>
@@ -1767,6 +1787,7 @@
 
     let state = {
       matches: [...DEFAULT_MATCHES],
+      upcomingNormas: [],
       activeMatch: { ...DEFAULT_MATCHES[0] },
       confirmado: DEFAULT_MATCHES[0].horarioConfirmado,
       bloqueado: DEFAULT_MATCHES[0].bloqueado,
@@ -1781,6 +1802,7 @@
       adminFormSchedule: buildDefaultSchedule("21:00", false),
       adminCalendarCollapsed: false,
       adminLockedCollapsed: true,
+      adminUpcomingExpanded: false,
       scheduleEditorOpen: false,
       currentUser: null,
       draftAvailable: null,
@@ -1860,6 +1882,61 @@
       };
     }
 
+    function mapNormaRow(row, index = 0) {
+      const codigo = String(row.codigo ?? `NORMA_${index + 1}`);
+      const start = normalizeHHMM(row.hora_inicio, "21:00");
+      const highRisk = Boolean(row.alto_riesgo);
+      const defaults = buildDefaultSchedule(start, highRisk);
+      const fechaISO = row.fecha_partido ? String(row.fecha_partido).slice(0, 10) : "";
+      const hasDate = Boolean(fechaISO);
+
+      return {
+        codigo,
+        partido: row.nombre_norma ?? row.partido ?? "Encuentro sin nombre",
+        fechaISO,
+        hasDate,
+        fechaTexto: hasDate ? `${formatDisplayDate({ fechaISO })} · ${start}` : `Por fijar · ${start}`,
+        horaInicio: start,
+        apertura: normalizeHHMM(row.apertura_publico_general ?? row.apertura, defaults.open),
+        descanso: defaults.halftime,
+        finalizacion: defaults.end,
+        altoRiesgo: highRisk,
+        fechaHoraConfirmada: Boolean(row.fecha_hora_confirmada),
+        orden: index + 1
+      };
+    }
+
+    async function loadUpcomingNormasFromSupabase() {
+      const { data, error } = await sbClient
+        .from("normas_reparto")
+        .select("*");
+
+      if (error || !Array.isArray(data)) {
+        state.upcomingNormas = [];
+        renderAdminMatchesList();
+        return;
+      }
+
+      const programmedCodes = new Set((state.matches || []).map((m) => String(m.codigo)));
+
+      const mapped = data
+        .map((row, idx) => mapNormaRow(row, idx))
+        .filter((item) => {
+          const alreadyScheduled = programmedCodes.has(item.codigo);
+          return !alreadyScheduled || !item.hasDate;
+        })
+        .sort((a, b) => {
+          if (a.hasDate !== b.hasDate) return a.hasDate ? 1 : -1;
+          if (a.hasDate && b.hasDate && a.fechaISO !== b.fechaISO) {
+            return a.fechaISO.localeCompare(b.fechaISO);
+          }
+          return a.codigo.localeCompare(b.codigo, "es", { numeric: true });
+        });
+
+      state.upcomingNormas = mapped;
+      renderAdminMatchesList();
+    }
+
     async function loadMatchesFromSupabase() {
       const { data, error } = await sbClient
         .from("partidos")
@@ -1882,9 +1959,12 @@
         DEFAULT_MATCHES[0];
 
       applyActiveMatch(selected);
-      if (state.currentUser && isAdminRole(state.currentUser.rol)) {
-        renderAdminMatchesList();
-      }
+      await loadUpcomingNormasFromSupabase();
+    }
+
+    async function refreshAdminCalendarAndNormas() {
+      await loadMatchesFromSupabase();
+      showBanner("admMsg", "Partidos y futuros encuentros (normas_reparto) actualizados.", "ok");
     }
 
     function getVisibleMatchesForCurrentUser() {
@@ -1953,6 +2033,31 @@
           loadEmployeeFicha(state.currentUser);
         }
       }
+    }
+
+    function loadUpcomingNormaIntoForm(codigo) {
+      const item = (state.upcomingNormas || []).find((n) => n.codigo === codigo);
+      if (!item) return;
+
+      document.getElementById("admPartidoCodigo").value = item.codigo;
+      document.getElementById("admPartidoNombre").value = item.partido;
+      document.getElementById("admPartidoFecha").value = item.hasDate ? `${formatDisplayDate(item)} · ${item.horaInicio}` : "";
+      document.getElementById("admHighRiskChk").checked = Boolean(item.altoRiesgo);
+      document.getElementById("admConfirmedChk").checked = Boolean(item.fechaHoraConfirmada && item.hasDate);
+      document.getElementById("admLockedChk").checked = false;
+
+      state.adminFormSchedule = {
+        open: item.apertura,
+        start: item.horaInicio,
+        halftime: item.descanso,
+        end: item.finalizacion
+      };
+      populateAdminScheduleSelects();
+      showBanner(
+        "admMsg",
+        `Cargado ${item.partido} (${item.codigo}) desde normas_reparto${item.hasDate ? "" : " (fecha pendiente de asignar)"}.`,
+        "ok"
+      );
     }
 
     function renderMatchSelectorChips() {
@@ -2412,6 +2517,11 @@
       renderAdminMatchesList();
     }
 
+    function toggleAdminUpcomingMatches() {
+      state.adminUpcomingExpanded = !state.adminUpcomingExpanded;
+      renderAdminMatchesList();
+    }
+
     async function syncNormasRepartoFromAdmin(record) {
       const isoDate = extractDateSortKey(record);
       const patch = {
@@ -2508,7 +2618,7 @@
         applyActiveMatch(record);
       }
 
-      renderAdminMatchesList();
+      await loadUpcomingNormasFromSupabase();
       renderMatchSelectorChips();
 
       showBanner(
@@ -2582,15 +2692,18 @@
 
     function renderAdminMatchesList() {
       const bodyEl = document.getElementById("adminCalendarBody");
+      const upcomingWrap = document.getElementById("adminUpcomingMatchesWrap");
       const wrap = document.getElementById("adminMatchesListWrap");
       const calBtn = document.getElementById("toggleAdminCalendarBtn");
       const lockBtn = document.getElementById("toggleAdminLockedBtn");
+      const upcBtn = document.getElementById("toggleAdminUpcomingBtn");
 
-      if (!wrap || !bodyEl) return;
+      if (!wrap || !bodyEl || !upcomingWrap) return;
 
       const sortedMatches = sortMatchesByDateHourAndMatch(state.matches || []);
       const lockedMatches = sortedMatches.filter((m) => Boolean(m.bloqueado));
       const activeMatches = sortedMatches.filter((m) => !Boolean(m.bloqueado));
+      const upcomingList = state.upcomingNormas || [];
 
       if (calBtn) {
         calBtn.textContent = state.adminCalendarCollapsed
@@ -2606,11 +2719,78 @@
         lockBtn.classList.toggle("active-filter", state.adminLockedCollapsed && lockedMatches.length > 0);
       }
 
+      if (upcBtn) {
+        upcBtn.textContent = state.adminUpcomingExpanded
+          ? `Ocultar futuros encuentros (${upcomingList.length})`
+          : `Futuros encuentros (${upcomingList.length})`;
+        upcBtn.classList.toggle("active-filter", state.adminUpcomingExpanded);
+      }
+
       bodyEl.classList.toggle("hidden", state.adminCalendarCollapsed);
       if (state.adminCalendarCollapsed) return;
 
+      if (!state.adminUpcomingExpanded) {
+        upcomingWrap.classList.add("hidden");
+        upcomingWrap.innerHTML = "";
+      } else {
+        upcomingWrap.classList.remove("hidden");
+        if (!upcomingList.length) {
+          upcomingWrap.innerHTML = `
+            <div class="upcoming-header">
+              <strong style="font-size:12px;">Futuros encuentros / Pendientes de fecha (normas_reparto)</strong>
+              <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
+            </div>
+            <div style="font-size:12px;color:var(--muted);">No hay futuros encuentros pendientes en normas_reparto.</div>
+          `;
+        } else {
+          const pendingDateCount = upcomingList.filter((u) => !u.hasDate).length;
+          upcomingWrap.innerHTML = `
+            <div class="upcoming-header">
+              <div>
+                <strong style="font-size:12px;">Futuros encuentros / Partidos pendientes de fecha (normas_reparto)</strong>
+                <div style="font-size:11px;color:var(--muted);">${upcomingList.length} en previsión · ${pendingDateCount} sin fecha oficial aún.</div>
+              </div>
+              <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Encuentro</th>
+                  <th>Fecha / Hora</th>
+                  <th>Previsión</th>
+                  <th style="text-align:right;">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${upcomingList.map((u) => {
+                  const dateBadge = u.hasDate
+                    ? `<span class="pill-mini pill-ok">${formatDisplayDate(u)} · ${u.horaInicio}</span>`
+                    : `<span class="pill-mini pill-future">Pendiente de fecha</span>`;
+                  const riskTag = u.altoRiesgo ? ` <span class="pill-mini pill-no">Alto riesgo</span>` : "";
+                  return `
+                    <tr>
+                      <td style="white-space:nowrap;"><strong>${u.codigo}</strong></td>
+                      <td>
+                        <strong>${u.partido}</strong>${riskTag}
+                        <div style="font-size:10px;color:var(--muted);">Apertura base: ${u.apertura} · Inicio base: ${u.horaInicio}</div>
+                      </td>
+                      <td style="white-space:nowrap;">${dateBadge}</td>
+                      <td style="white-space:nowrap;font-size:11px;color:var(--muted);">${u.fechaHoraConfirmada ? "Confirmada" : "Por confirmar"}</td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        <button class="mini-toggle-btn" type="button" onclick="loadUpcomingNormaIntoForm('${u.codigo}')">Pasar a form</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          `;
+        }
+      }
+
       if (!sortedMatches.length) {
-        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos registrados.</div>`;
+        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos programados aún.</div>`;
         return;
       }
 
