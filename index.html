@@ -529,19 +529,6 @@
       }
     }
 
-    .admin-calendar-toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 10px;
-      padding: 9px 11px;
-      border-radius: 11px;
-      background: #f9fafb;
-      border: 1px solid var(--border);
-    }
-
     .admin-locked-group-row td {
       background: #f3f4f6;
       color: #374151;
@@ -1890,6 +1877,7 @@
       const selected =
         candidatePool.find((m) => m.codigo === currentCode) ||
         candidatePool[0] ||
+        state.matches.find((m) => !m.bloqueado) ||
         state.matches[0] ||
         DEFAULT_MATCHES[0];
 
@@ -1901,16 +1889,23 @@
 
     function getVisibleMatchesForCurrentUser() {
       if (!state.currentUser) {
-        return state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado);
+        return sortMatchesByDateHourAndMatch(
+          state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado)
+        );
       }
       if (isAdminRole(state.currentUser.rol)) {
-        return state.matches;
+        return sortMatchesByDateHourAndMatch(
+          state.matches.filter((m) => !m.bloqueado)
+        );
       }
       if (isZoneManagerRole(state.currentUser.rol)) {
         const confirmed = state.matches.filter((m) => m.horarioConfirmado);
-        return confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
+        const pool = confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
+        return sortMatchesByDateHourAndMatch(pool);
       }
-      return state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado);
+      return sortMatchesByDateHourAndMatch(
+        state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado)
+      );
     }
 
     function applyActiveMatch(matchObj) {
@@ -1974,8 +1969,8 @@
 
       badge.textContent = `${list.length} ${list.length === 1 ? "partido" : "partidos"}`;
       if (isAdmin) {
-        titleEl.textContent = "Partidos programados";
-        subEl.textContent = "Selecciona un partido para revisar su supervisión o editarlo.";
+        titleEl.textContent = "Partidos activos (no bloqueados)";
+        subEl.textContent = "Selecciona un partido activo para revisar su supervisión o editarlo (los bloqueados están en la tabla inferior).";
       } else if (isZone) {
         titleEl.textContent = "Partidos con horario fijado";
         subEl.textContent = "Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido extras).";
@@ -1985,7 +1980,7 @@
       }
 
       if (!list.length) {
-        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos disponibles en este momento.</div>`;
+        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos no bloqueados disponibles en este momento.</div>`;
         return;
       }
 
