@@ -1208,7 +1208,7 @@
               <div>
                 <h2 style="margin: 0; font-size: 16px;">Montaje de convocatoria por puesto</h2>
                 <p id="encZoneSubtitle" style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                  Orden: Almacén · Bajas · Entreplantas · Altas. Indica encargados y camareros por puesto.
+                  Orden: Almacén · Cocina · Bajas · Entreplantas · Altas. Indica encargados y camareros por puesto.
                 </p>
               </div>
               <div style="display: flex; align-items: center; gap: 6px;">
@@ -1525,56 +1525,60 @@
     const PUESTOS_ESTADIO = [
       // Preferencia
       { id: "pref_alm", zona: "Preferencia", categoria: "Almacen", planta: "Almacen", antigua: "Almacen", barra: "Almacen Preferencia", orden: 1 },
-      { id: "pref_b009", zona: "Preferencia", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 009", orden: 2 },
-      { id: "pref_b001", zona: "Preferencia", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 001", orden: 3 },
-      { id: "pref_e101", zona: "Preferencia", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 101", orden: 4 },
-      { id: "pref_e112", zona: "Preferencia", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 112", orden: 5 },
-      { id: "pref_a220", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 220", orden: 6 },
-      { id: "pref_a201", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 201", orden: 7 },
-      { id: "pref_a202", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 202", orden: 8 },
-      { id: "pref_a219", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 219", orden: 9 },
+      { id: "pref_coc", zona: "Preferencia", categoria: "Cocina", planta: "Cocina", antigua: "Cocina", barra: "Cocina Preferencia", orden: 2 },
+      { id: "pref_b009", zona: "Preferencia", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 009", orden: 3 },
+      { id: "pref_b001", zona: "Preferencia", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 001", orden: 4 },
+      { id: "pref_e101", zona: "Preferencia", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 101", orden: 5 },
+      { id: "pref_e112", zona: "Preferencia", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 112", orden: 6 },
+      { id: "pref_a220", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 220", orden: 7 },
+      { id: "pref_a201", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 201", orden: 8 },
+      { id: "pref_a202", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 202", orden: 9 },
+      { id: "pref_a219", zona: "Preferencia", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 219", orden: 10 },
 
       // Fondo
       { id: "fond_alm", zona: "Fondo", categoria: "Almacen", planta: "Almacen", antigua: "Almacen", barra: "Almacen Fondo", orden: 1 },
-      { id: "fond_b004", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 004", orden: 2 },
-      { id: "fond_b005", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 005", orden: 3 },
-      { id: "fond_b006", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 006", orden: 4 },
-      { id: "fond_a209", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 209", orden: 5 },
-      { id: "fond_a210", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 210", orden: 6 },
-      { id: "fond_a211", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 211", orden: 7 },
-      { id: "fond_a212", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 212", orden: 8 },
+      { id: "fond_coc", zona: "Fondo", categoria: "Cocina", planta: "Cocina", antigua: "Cocina", barra: "Cocina Fondo", orden: 2 },
+      { id: "fond_b004", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 004", orden: 3 },
+      { id: "fond_b005", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 005", orden: 4 },
+      { id: "fond_b006", zona: "Fondo", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 006", orden: 5 },
+      { id: "fond_a209", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 209", orden: 6 },
+      { id: "fond_a210", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 210", orden: 7 },
+      { id: "fond_a211", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 211", orden: 8 },
+      { id: "fond_a212", zona: "Fondo", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 212", orden: 9 },
 
       // Gol Norte
       { id: "gn_alm", zona: "Gol Norte", categoria: "Almacen", planta: "Almacen", antigua: "Almacen", barra: "Almacen Gol Norte", orden: 1 },
-      { id: "gn_b007", zona: "Gol Norte", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 007", orden: 2 },
-      { id: "gn_b008", zona: "Gol Norte", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 008", orden: 3 },
-      { id: "gn_e111", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 111", orden: 4 },
-      { id: "gn_e110", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 110", orden: 5 },
-      { id: "gn_e109", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 3", barra: "Barra 109", orden: 6 },
-      { id: "gn_e108", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 4", barra: "Barra 108", orden: 7 },
-      { id: "gn_e107", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 5", barra: "Barra 107", orden: 8 },
-      { id: "gn_a213", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 6", barra: "Barra 213", orden: 9 },
-      { id: "gn_a214", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 5", barra: "Barra 214", orden: 10 },
-      { id: "gn_a215", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 215", orden: 11 },
-      { id: "gn_a216", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 216", orden: 12 },
-      { id: "gn_a217", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 217", orden: 13 },
-      { id: "gn_a218", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 218", orden: 14 },
+      { id: "gn_coc", zona: "Gol Norte", categoria: "Cocina", planta: "Cocina", antigua: "Cocina", barra: "Cocina Gol Norte", orden: 2 },
+      { id: "gn_b007", zona: "Gol Norte", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 007", orden: 3 },
+      { id: "gn_b008", zona: "Gol Norte", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 008", orden: 4 },
+      { id: "gn_e111", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 111", orden: 5 },
+      { id: "gn_e110", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 110", orden: 6 },
+      { id: "gn_e109", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 3", barra: "Barra 109", orden: 7 },
+      { id: "gn_e108", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 4", barra: "Barra 108", orden: 8 },
+      { id: "gn_e107", zona: "Gol Norte", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 5", barra: "Barra 107", orden: 9 },
+      { id: "gn_a213", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 6", barra: "Barra 213", orden: 10 },
+      { id: "gn_a214", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 5", barra: "Barra 214", orden: 11 },
+      { id: "gn_a215", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 215", orden: 12 },
+      { id: "gn_a216", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 216", orden: 13 },
+      { id: "gn_a217", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 217", orden: 14 },
+      { id: "gn_a218", zona: "Gol Norte", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 218", orden: 15 },
 
       // Gol Sur
       { id: "gs_alm", zona: "Gol Sur", categoria: "Almacen", planta: "Almacen", antigua: "Almacen", barra: "Almacen Gol Sur", orden: 1 },
-      { id: "gs_b002", zona: "Gol Sur", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 002", orden: 2 },
-      { id: "gs_b003", zona: "Gol Sur", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 003", orden: 3 },
-      { id: "gs_e106", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 106", orden: 4 },
-      { id: "gs_e105", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 105", orden: 5 },
-      { id: "gs_e104", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 3", barra: "Barra 104", orden: 6 },
-      { id: "gs_e103", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 4", barra: "Barra 103", orden: 7 },
-      { id: "gs_e102", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 5", barra: "Barra 102", orden: 8 },
-      { id: "gs_a208", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 208", orden: 9 },
-      { id: "gs_a207", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 207", orden: 10 },
-      { id: "gs_a206", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 206", orden: 11 },
-      { id: "gs_a205", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 205", orden: 12 },
-      { id: "gs_a204", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 5", barra: "Barra 204", orden: 13 },
-      { id: "gs_a203", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 6", barra: "Barra 203", orden: 14 }
+      { id: "gs_coc", zona: "Gol Sur", categoria: "Cocina", planta: "Cocina", antigua: "Cocina", barra: "Cocina Gol Sur", orden: 2 },
+      { id: "gs_b002", zona: "Gol Sur", categoria: "Bajas", planta: "Baja", antigua: "Baja 2", barra: "Barra 002", orden: 3 },
+      { id: "gs_b003", zona: "Gol Sur", categoria: "Bajas", planta: "Baja", antigua: "Baja 1", barra: "Barra 003", orden: 4 },
+      { id: "gs_e106", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 1", barra: "Barra 106", orden: 5 },
+      { id: "gs_e105", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 2", barra: "Barra 105", orden: 6 },
+      { id: "gs_e104", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 3", barra: "Barra 104", orden: 7 },
+      { id: "gs_e103", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 4", barra: "Barra 103", orden: 8 },
+      { id: "gs_e102", zona: "Gol Sur", categoria: "Entreplantas", planta: "Entreplanta", antigua: "Entreplanta 5", barra: "Barra 102", orden: 9 },
+      { id: "gs_a208", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 1", barra: "Barra 208", orden: 10 },
+      { id: "gs_a207", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 2", barra: "Barra 207", orden: 11 },
+      { id: "gs_a206", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 3", barra: "Barra 206", orden: 12 },
+      { id: "gs_a205", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 4", barra: "Barra 205", orden: 13 },
+      { id: "gs_a204", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 5", barra: "Barra 204", orden: 14 },
+      { id: "gs_a203", zona: "Gol Sur", categoria: "Altas", planta: "Alta", antigua: "Alta 6", barra: "Barra 203", orden: 15 }
     ];
 
     function buildQuarterHourSlots(startHHMM = "15:00", endHHMM = "23:45") {
@@ -2279,7 +2283,7 @@
         document.getElementById("extrasSheetZoneLabel").textContent = user.zona;
         document.getElementById("signSheetZoneLabel").textContent = user.zona;
         document.getElementById("encZoneSubtitle").textContent =
-          `Zona ${user.zona} · Orden: Almacén, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
+          `Zona ${user.zona} · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
         renderVisibilityControl();
         switchZoneView(state.zoneSubView);
       } else {
