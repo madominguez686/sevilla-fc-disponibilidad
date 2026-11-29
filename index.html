@@ -1638,6 +1638,16 @@
       return "9999-12-31";
     }
 
+    function hasOfficialDate(matchObj) {
+      const key = extractDateSortKey(matchObj);
+      if (key && key !== "9999-12-31") return true;
+      const txt = String(matchObj.fechaTexto || "").trim().toLowerCase();
+      if (!txt || txt.includes("por fijar") || txt.includes("pendiente") || txt.includes("por definir")) {
+        return false;
+      }
+      return /\d{2}\/\d{2}\/\d{4}/.test(txt);
+    }
+
     function formatDisplayDate(matchObj) {
       const key = extractDateSortKey(matchObj);
       if (key && key !== "9999-12-31") {
@@ -1645,7 +1655,10 @@
         return `${d}/${m}/${y}`;
       }
       const txt = String(matchObj.fechaTexto || "").split("·")[0].trim();
-      return txt || "Por fijar";
+      if (!txt || txt.toLowerCase().includes("por definir") || txt.toLowerCase().includes("pendiente")) {
+        return "Por fijar";
+      }
+      return txt;
     }
 
     function sortMatchesByDateHourAndMatch(list) {
@@ -1855,13 +1868,17 @@
           : false;
 
       const fechaISO = row.fecha_partido ?? row.fechaISO ?? "";
-      const fechaTexto = row.fecha_texto ?? row.fechaTexto ?? `${formatDisplayDate({ fechaISO, fechaTexto: row.fecha_texto })} · ${start}`;
+      const rawText = row.fecha_texto ?? row.fechaTexto ?? "";
+      const tempObj = { fechaISO, fechaTexto: rawText, horaInicio: start };
+      const hasDate = hasOfficialDate(tempObj);
+      const fechaTexto = rawText || (hasDate ? `${formatDisplayDate(tempObj)} · ${start}` : `Por fijar · ${start}`);
 
       return {
         id: row.id ?? null,
         codigo,
         partido: row.partido ?? row.titulo ?? "Partido sin título",
         fechaISO,
+        hasDate,
         fechaTexto,
         horaInicio: start,
         apertura: normalizeHHMM(row.apertura_puertas ?? row.apertura, defaults.open),
@@ -1880,7 +1897,7 @@
       const highRisk = Boolean(row.alto_riesgo);
       const defaults = buildDefaultSchedule(start, highRisk);
       const fechaISO = row.fecha_partido ? String(row.fecha_partido).slice(0, 10) : "";
-      const hasDate = Boolean(fechaISO);
+      const hasDate = hasOfficialDate({ fechaISO, fechaTexto: "" });
 
       return {
         codigo,
@@ -1903,29 +1920,45 @@
         .from("normas_reparto")
         .select("*");
 
-      if (error || !Array.isArray(data)) {
-        state.upcomingNormas = [];
-        renderAdminMatchesList();
-        return;
+      const byCode = new Map();
+
+      (state.matches || []).forEach((m) => {
+        if (!m.hasDate && !m.bloqueado) {
+          byCode.set(String(m.codigo), {
+            codigo: String(m.codigo),
+            partido: m.partido,
+            fechaISO: m.fechaISO || "",
+            hasDate: false,
+            fechaTexto: m.fechaTexto || `Por fijar · ${m.horaInicio}`,
+            horaInicio: m.horaInicio,
+            apertura: m.apertura,
+            descanso: m.descanso,
+            finalizacion: m.finalizacion,
+            altoRiesgo: Boolean(m.altoRiesgo),
+            fechaHoraConfirmada: false,
+            orden: m.orden || 999
+          });
+        }
+      });
+
+      if (!error && Array.isArray(data)) {
+        data.forEach((row, idx) => {
+          const item = mapNormaRow(row, idx);
+          if (!item.hasDate) {
+            byCode.set(item.codigo, {
+              ...(byCode.get(item.codigo) || {}),
+              ...item,
+              hasDate: false
+            });
+          }
+        });
       }
 
-      const programmedCodes = new Set((state.matches || []).map((m) => String(m.codigo)));
+      const combined = Array.from(byCode.values()).sort((a, b) =>
+        String(a.codigo).localeCompare(String(b.codigo), "es", { numeric: true })
+      );
 
-      const mapped = data
-        .map((row, idx) => mapNormaRow(row, idx))
-        .filter((item) => {
-          const alreadyScheduled = programmedCodes.has(item.codigo);
-          return !alreadyScheduled || !item.hasDate || !item.fechaHoraConfirmada;
-        })
-        .sort((a, b) => {
-          if (a.hasDate !== b.hasDate) return a.hasDate ? 1 : -1;
-          if (a.hasDate && b.hasDate && a.fechaISO !== b.fechaISO) {
-            return a.fechaISO.localeCompare(b.fechaISO);
-          }
-          return a.codigo.localeCompare(b.codigo, "es", { numeric: true });
-        });
-
-      state.upcomingNormas = mapped;
+      state.upcomingNormas = combined;
       renderAdminMatchesList();
     }
 
@@ -1946,6 +1979,7 @@
       const selected =
         candidatePool.find((m) => m.codigo === currentCode) ||
         candidatePool[0] ||
+        state.matches.find((m) => !m.bloqueado && m.hasDate) ||
         state.matches.find((m) => !m.bloqueado) ||
         state.matches[0] ||
         DEFAULT_MATCHES[0];
@@ -1957,21 +1991,21 @@
     function getVisibleMatchesForCurrentUser() {
       if (!state.currentUser) {
         return sortMatchesByDateHourAndMatch(
-          state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado)
+          state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado && m.hasDate)
         );
       }
       if (isAdminRole(state.currentUser.rol)) {
         return sortMatchesByDateHourAndMatch(
-          state.matches.filter((m) => !m.bloqueado)
+          state.matches.filter((m) => !m.bloqueado && m.hasDate)
         );
       }
       if (isZoneManagerRole(state.currentUser.rol)) {
-        const confirmed = state.matches.filter((m) => m.horarioConfirmado);
+        const confirmed = state.matches.filter((m) => m.horarioConfirmado && m.hasDate);
         const pool = confirmed.length ? confirmed : state.matches.filter((m) => m.codigo === "LFP27.15");
         return sortMatchesByDateHourAndMatch(pool);
       }
       return sortMatchesByDateHourAndMatch(
-        state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado)
+        state.matches.filter((m) => m.horarioConfirmado && !m.bloqueado && m.hasDate)
       );
     }
 
@@ -2042,7 +2076,7 @@
       populateAdminScheduleSelects();
       showBanner(
         "admMsg",
-        `Cargado ${item.partido} (${item.codigo}) desde normas_reparto${item.hasDate ? "" : " (fecha pendiente de asignar)"}.`,
+        `Cargado ${item.partido} (${item.codigo}) en el formulario para asignar fecha y confirmar.`,
         "ok"
       );
     }
@@ -2061,8 +2095,8 @@
 
       badge.textContent = `${list.length} ${list.length === 1 ? "partido" : "partidos"}`;
       if (isAdmin) {
-        titleEl.textContent = "Partidos activos (no bloqueados)";
-        subEl.textContent = "Selecciona un partido activo para revisar su supervisión o editarlo (los bloqueados están en la tabla inferior).";
+        titleEl.textContent = "Partidos activos con fecha (no bloqueados)";
+        subEl.textContent = "Selecciona un partido con fecha para revisar su supervisión o editarlo (los de fecha 'Por fijar' están en Futuros encuentros).";
       } else if (isZone) {
         titleEl.textContent = "Partidos con horario fijado";
         subEl.textContent = "Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido extras).";
@@ -2072,7 +2106,7 @@
       }
 
       if (!list.length) {
-        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos no bloqueados disponibles en este momento.</div>`;
+        chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos con fecha fijada disponibles en este momento.</div>`;
         return;
       }
 
@@ -2464,9 +2498,9 @@
       if (!matchObj) return;
       document.getElementById("admPartidoCodigo").value = matchObj.codigo || "";
       document.getElementById("admPartidoNombre").value = matchObj.partido || "";
-      document.getElementById("admPartidoFecha").value = matchObj.fechaTexto || `${formatDisplayDate(matchObj)} · ${matchObj.horaInicio}`;
+      document.getElementById("admPartidoFecha").value = matchObj.hasDate ? `${formatDisplayDate(matchObj)} · ${matchObj.horaInicio}` : "";
       document.getElementById("admHighRiskChk").checked = Boolean(matchObj.altoRiesgo);
-      document.getElementById("admConfirmedChk").checked = Boolean(matchObj.horarioConfirmado);
+      document.getElementById("admConfirmedChk").checked = Boolean(matchObj.horarioConfirmado && matchObj.hasDate);
       document.getElementById("admLockedChk").checked = Boolean(matchObj.bloqueado);
       state.adminFormSchedule = {
         open: normalizeHHMM(matchObj.apertura, "20:00"),
@@ -2510,7 +2544,7 @@
         hora_inicio: `${record.horaInicio}:00`,
         apertura_publico_general: `${record.apertura}:00`,
         alto_riesgo: Boolean(record.altoRiesgo),
-        fecha_hora_confirmada: Boolean(record.horarioConfirmado)
+        fecha_hora_confirmada: Boolean(record.horarioConfirmado && record.hasDate)
       };
       if (isoDate && isoDate !== "9999-12-31") {
         patch.fecha_partido = isoDate;
@@ -2539,25 +2573,29 @@
       const ordenCalendario = existingMatch ? existingMatch.orden : state.matches.length + 1;
 
       const tempObj = {
-        fechaISO: existingMatch?.fechaISO || "",
-        fechaTexto: rawFecha || existingMatch?.fechaTexto || `${formatDisplayDate({ fechaISO: existingMatch?.fechaISO, fechaTexto: rawFecha })} · ${state.adminFormSchedule.start}`,
+        fechaISO: rawFecha ? "" : (existingMatch?.fechaISO || ""),
+        fechaTexto: rawFecha,
         horaInicio: state.adminFormSchedule.start
       };
       const parsedIso = extractDateSortKey(tempObj);
       const fechaISO = parsedIso !== "9999-12-31" ? parsedIso : "";
-      const fechaTexto = rawFecha || `${formatDisplayDate({ fechaISO, fechaTexto: rawFecha })} · ${state.adminFormSchedule.start}`;
+      const hasDate = hasOfficialDate({ fechaISO, fechaTexto: rawFecha });
+      const fechaTexto = hasDate
+        ? (rawFecha || `${formatDisplayDate({ fechaISO })} · ${state.adminFormSchedule.start}`)
+        : `Por fijar · ${state.adminFormSchedule.start}`;
 
       const record = {
         codigo,
         partido,
         fechaISO,
+        hasDate,
         fechaTexto,
         horaInicio: state.adminFormSchedule.start,
         apertura: state.adminFormSchedule.open,
         descanso: state.adminFormSchedule.halftime,
         finalizacion: state.adminFormSchedule.end,
         altoRiesgo,
-        horarioConfirmado,
+        horarioConfirmado: horarioConfirmado && hasDate,
         bloqueado,
         orden: ordenCalendario
       };
@@ -2596,7 +2634,7 @@
       }
       state.matches = sortMatchesByDateHourAndMatch(state.matches);
 
-      if (state.activeMatch?.codigo === codigo || horarioConfirmado) {
+      if (state.activeMatch?.codigo === codigo || record.horarioConfirmado) {
         applyActiveMatch(record);
       }
 
@@ -2605,7 +2643,9 @@
 
       showBanner(
         "admMsg",
-        `Partido ${record.partido} (${record.codigo}) sincronizado${bloqueado ? " como BLOQUEADO" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        hasDate
+          ? `Partido ${record.partido} (${record.codigo}) guardado con fecha ${formatDisplayDate(record)}.`
+          : `Partido ${record.partido} (${record.codigo}) guardado sin fecha ("Por fijar") dentro de Futuros encuentros.`,
         "ok"
       );
     }
@@ -2661,6 +2701,7 @@
         applyActiveMatch(target);
         fillAdminFormWithMatch(target);
       }
+      await loadUpcomingNormasFromSupabase();
       renderAdminMatchesList();
       renderMatchSelectorChips();
       showBanner(
@@ -2682,8 +2723,12 @@
 
       const sortedMatches = sortMatchesByDateHourAndMatch(state.matches || []);
       const lockedMatches = sortedMatches.filter((m) => Boolean(m.bloqueado));
-      const activeMatches = sortedMatches.filter((m) => !Boolean(m.bloqueado));
       const upcomingList = state.upcomingNormas || [];
+      const upcomingCodes = new Set(upcomingList.map((u) => String(u.codigo)));
+
+      const activeMatches = sortedMatches.filter(
+        (m) => !Boolean(m.bloqueado) && m.hasDate && !upcomingCodes.has(String(m.codigo))
+      );
 
       if (lockBtn) {
         lockBtn.textContent = `Partidos anteriores (bloqueados) (${lockedMatches.length})`;
@@ -2703,18 +2748,17 @@
         if (!upcomingList.length) {
           upcomingWrap.innerHTML = `
             <div class="upcoming-header">
-              <strong style="font-size:12px;">Futuros encuentros (normas_reparto)</strong>
+              <strong style="font-size:12px;">Futuros encuentros ("Por fijar")</strong>
               <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
             </div>
-            <div style="font-size:12px;color:var(--muted);">No hay futuros encuentros pendientes en normas_reparto.</div>
+            <div style="font-size:12px;color:var(--muted);">No hay encuentros pendientes de fijar fecha.</div>
           `;
         } else {
-          const pendingDateCount = upcomingList.filter((u) => !u.hasDate).length;
           upcomingWrap.innerHTML = `
             <div class="upcoming-header">
               <div>
-                <strong style="font-size:12px;">Futuros encuentros (normas_reparto)</strong>
-                <div style="font-size:11px;color:var(--muted);">${upcomingList.length} en previsión · ${pendingDateCount} sin fecha oficial aún.</div>
+                <strong style="font-size:12px;">Futuros encuentros · Pendientes de fijar fecha ("Por fijar")</strong>
+                <div style="font-size:11px;color:var(--muted);">${upcomingList.length} ${upcomingList.length === 1 ? "encuentro" : "encuentros"} sin fecha confirmada.</div>
               </div>
               <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
             </div>
@@ -2723,26 +2767,23 @@
                 <tr>
                   <th>Código</th>
                   <th>Encuentro</th>
-                  <th>Fecha / Hora</th>
-                  <th>Previsión</th>
+                  <th>Fecha</th>
+                  <th>Hora base</th>
                   <th style="text-align:right;">Acción</th>
                 </tr>
               </thead>
               <tbody>
                 ${upcomingList.map((u) => {
-                  const dateBadge = u.hasDate
-                    ? `<span class="pill-mini pill-ok">${formatDisplayDate(u)} · ${u.horaInicio}</span>`
-                    : `<span class="pill-mini pill-future">Pendiente de fecha</span>`;
                   const riskTag = u.altoRiesgo ? ` <span class="pill-mini pill-no">Alto riesgo</span>` : "";
                   return `
                     <tr>
                       <td style="white-space:nowrap;"><strong>${u.codigo}</strong></td>
                       <td>
                         <strong>${u.partido}</strong>${riskTag}
-                        <div style="font-size:10px;color:var(--muted);">Apertura base: ${u.apertura} · Inicio base: ${u.horaInicio}</div>
+                        <div style="font-size:10px;color:var(--muted);">Apertura base: ${u.apertura} · Fin base: ${u.finalizacion}</div>
                       </td>
-                      <td style="white-space:nowrap;">${dateBadge}</td>
-                      <td style="white-space:nowrap;font-size:11px;color:var(--muted);">${u.fechaHoraConfirmada ? "Confirmada" : "Por confirmar"}</td>
+                      <td style="white-space:nowrap;"><span class="pill-mini pill-future">Por fijar</span></td>
+                      <td style="white-space:nowrap;"><strong>${u.horaInicio}</strong></td>
                       <td style="text-align:right;white-space:nowrap;">
                         <button class="mini-toggle-btn" type="button" onclick="loadUpcomingNormaIntoForm('${u.codigo}')">Pasar a form</button>
                       </td>
@@ -2753,11 +2794,6 @@
             </table>
           `;
         }
-      }
-
-      if (!sortedMatches.length) {
-        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos programados aún.</div>`;
-        return;
       }
 
       const renderMatchRow = (m) => {
@@ -2821,6 +2857,11 @@
       }
 
       activeMatches.forEach((m) => rowsParts.push(renderMatchRow(m)));
+
+      if (!rowsParts.length) {
+        wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos con fecha fijada en la tabla principal. Los pendientes de fecha están en <strong>Futuros encuentros (${upcomingList.length})</strong>.</div>`;
+        return;
+      }
 
       wrap.innerHTML = `
         <table class="data-table">
