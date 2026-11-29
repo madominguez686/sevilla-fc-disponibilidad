@@ -47,7 +47,7 @@
     }
 
     .app-shell.wide-mode {
-      max-width: 1240px;
+      max-width: 1260px;
     }
 
     .card {
@@ -529,6 +529,32 @@
       }
     }
 
+    .admin-calendar-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 11px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+    }
+
+    .admin-locked-group-row td {
+      background: #f3f4f6;
+      color: #374151;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 7px 8px;
+    }
+
+    .admin-row-locked td {
+      background: #fafafa;
+      color: #6b7280;
+    }
+
     .choice-group {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -649,6 +675,12 @@
       cursor: pointer;
     }
 
+    .mini-toggle-btn.active-filter {
+      border-color: var(--sfc);
+      background: var(--sfc-soft);
+      color: var(--sfc-dark);
+    }
+
     .mini-toggle-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
@@ -714,7 +746,7 @@
 
     .admin-workspace {
       display: grid;
-      grid-template-columns: 420px 1fr;
+      grid-template-columns: 410px 1fr;
       gap: 14px;
       align-items: start;
     }
@@ -1035,7 +1067,7 @@
           <span id="matchCodeBadge" class="pill-mini">LFP27.15</span>
         </div>
         <div style="font-size: 12px; color: var(--muted); margin-top: 4px;" id="matchDateLabel">
-          Lunes, 7 de diciembre de 2026 · 21:00
+          07/12/2026 · 21:00
         </div>
         <div class="doors-grid">
           <div class="door-pill">
@@ -1350,14 +1382,14 @@
                 <input id="admPartidoCodigo" type="text" placeholder="LFP27.17" />
               </div>
               <div>
-                <label for="admPartidoNombre">Partido / Evento</label>
-                <input id="admPartidoNombre" type="text" placeholder="Sevilla FC - Real Betis" />
+                <label for="admPartidoNombre">Encuentro / Evento</label>
+                <input id="admPartidoNombre" type="text" placeholder="Sevilla FC - Real Racing Club" />
               </div>
             </div>
 
             <div class="field-gap">
               <label for="admPartidoFecha">Fecha y hora descriptiva</label>
-              <input id="admPartidoFecha" type="text" placeholder="Domingo, 20 de diciembre de 2026 · 18:30" />
+              <input id="admPartidoFecha" type="text" placeholder="07/12/2026 · 21:00" />
             </div>
 
             <div class="form-grid-4 field-gap">
@@ -1403,16 +1435,23 @@
           </div>
 
           <div class="card">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
               <div>
-                <h2 style="margin: 0; font-size: 16px;">Calendario de partidos programados</h2>
+                <h2 style="margin: 0; font-size: 16px;">Partidos programados</h2>
                 <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                  Selecciona un partido para editarlo, fijar horario o bloquear/desbloquear partidos.
+                  Ordenados por fecha, hora y encuentro. Minimiza el bloque o los partidos bloqueados para ganar espacio.
                 </p>
               </div>
-              <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar lista</button>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <button id="toggleAdminLockedBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar bloqueados</button>
+                <button id="toggleAdminCalendarBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminCalendarCard()">Minimizar lista</button>
+                <button class="mini-toggle-btn" type="button" onclick="loadMatchesFromSupabase()">Actualizar</button>
+              </div>
             </div>
-            <div id="adminMatchesListWrap" class="table-scroll"></div>
+
+            <div id="adminCalendarBody">
+              <div id="adminMatchesListWrap" class="table-scroll"></div>
+            </div>
           </div>
         </div>
 
@@ -1489,7 +1528,8 @@
       {
         codigo: "LFP27.15",
         partido: "Sevilla FC - Málaga CF",
-        fechaTexto: "Lunes, 7 de diciembre de 2026 · 21:00",
+        fechaISO: "2026-12-07",
+        fechaTexto: "07/12/2026 · 21:00",
         horaInicio: "21:00",
         apertura: "20:00",
         descanso: "21:45",
@@ -1498,19 +1538,6 @@
         horarioConfirmado: true,
         bloqueado: false,
         orden: 1
-      },
-      {
-        codigo: "LFP27.16",
-        partido: "Sevilla FC - Granada CF",
-        fechaTexto: "Domingo, 13 de diciembre de 2026 · 18:30",
-        horaInicio: "18:30",
-        apertura: "17:30",
-        descanso: "19:15",
-        finalizacion: "20:15",
-        altoRiesgo: false,
-        horarioConfirmado: true,
-        bloqueado: false,
-        orden: 2
       }
     ];
 
@@ -1601,6 +1628,38 @@
       if (!match) return fallback;
       const [hh, mm] = match[1].split(":");
       return `${hh.padStart(2, "0")}:${mm}`;
+    }
+
+    function extractDateSortKey(matchObj) {
+      const isoMatch = String(matchObj.fechaISO || matchObj.fechaTexto || "").match(/(\d{4}-\d{2}-\d{2})/);
+      if (isoMatch) return isoMatch[1];
+      const esMatch = String(matchObj.fechaTexto || "").match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      if (esMatch) return `${esMatch[3]}-${esMatch[2]}-${esMatch[1]}`;
+      return "9999-12-31";
+    }
+
+    function formatDisplayDate(matchObj) {
+      const key = extractDateSortKey(matchObj);
+      if (key && key !== "9999-12-31") {
+        const [y, m, d] = key.split("-");
+        return `${d}/${m}/${y}`;
+      }
+      const txt = String(matchObj.fechaTexto || "").split("·")[0].trim();
+      return txt || "Por fijar";
+    }
+
+    function sortMatchesByDateHourAndMatch(list) {
+      return [...list].sort((a, b) => {
+        const da = extractDateSortKey(a);
+        const db = extractDateSortKey(b);
+        if (da !== db) return da.localeCompare(db);
+
+        const ha = normalizeHHMM(a.horaInicio, "99:99");
+        const hb = normalizeHHMM(b.horaInicio, "99:99");
+        if (ha !== hb) return ha.localeCompare(hb);
+
+        return String(a.partido || "").localeCompare(String(b.partido || ""), "es");
+      });
     }
 
     function sanitizeExtraHours(val) {
@@ -1732,7 +1791,9 @@
         halftime: DEFAULT_MATCHES[0].descanso,
         end: DEFAULT_MATCHES[0].finalizacion
       },
-      adminFormSchedule: buildDefaultSchedule("18:30", false),
+      adminFormSchedule: buildDefaultSchedule("21:00", false),
+      adminCalendarCollapsed: false,
+      adminLockedCollapsed: true,
       scheduleEditorOpen: false,
       currentUser: null,
       draftAvailable: null,
@@ -1792,11 +1853,15 @@
           ? Boolean(row.cerrado)
           : false;
 
+      const fechaISO = row.fecha_partido ?? row.fechaISO ?? "";
+      const fechaTexto = row.fecha_texto ?? row.fechaTexto ?? `${formatDisplayDate({ fechaISO, fechaTexto: row.fecha_texto })} · ${start}`;
+
       return {
         id: row.id ?? null,
         codigo,
         partido: row.partido ?? row.titulo ?? "Partido sin título",
-        fechaTexto: row.fecha_texto ?? row.fechaTexto ?? start,
+        fechaISO,
+        fechaTexto,
         horaInicio: start,
         apertura: normalizeHHMM(row.apertura_puertas ?? row.apertura, defaults.open),
         descanso: normalizeHHMM(row.descanso, defaults.halftime),
@@ -1815,9 +1880,9 @@
         .order("orden_calendario", { ascending: true });
 
       if (!error && Array.isArray(data) && data.length) {
-        state.matches = data.map((row, idx) => mapMatchRow(row, idx));
+        state.matches = sortMatchesByDateHourAndMatch(data.map((row, idx) => mapMatchRow(row, idx)));
       } else {
-        state.matches = DEFAULT_MATCHES.map((m, idx) => mapMatchRow(m, idx));
+        state.matches = sortMatchesByDateHourAndMatch(DEFAULT_MATCHES.map((m, idx) => mapMatchRow(m, idx)));
       }
 
       const currentCode = state.activeMatch?.codigo;
@@ -1882,6 +1947,7 @@
 
       if (isAdminRole(state.currentUser.rol)) {
         fillAdminFormWithMatch(target);
+        renderAdminMatchesList();
         await refreshAdminSupervision();
       } else {
         await loadExistingAvailabilityForUser(state.currentUser);
@@ -1929,7 +1995,7 @@
         const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
         return `
           <button class="match-chip-btn ${active} ${m.bloqueado ? "locked-chip" : ""}" type="button" onclick="selectMatchByCode('${m.codigo}')">
-            ${m.partido} · ${m.horaInicio} (${fixedTag}${lockTag})
+            ${formatDisplayDate(m)} · ${m.horaInicio} · ${m.partido} (${fixedTag}${lockTag})
           </button>
         `;
       }).join("");
@@ -1940,12 +2006,12 @@
       document.title = `Disponibilidad Sevilla FC · ${m.partido}`;
       document.getElementById("matchTitleText").textContent = m.partido;
       document.getElementById("matchCodeBadge").textContent = m.codigo;
-      document.getElementById("matchDateLabel").textContent = m.fechaTexto;
+      document.getElementById("matchDateLabel").textContent = `${formatDisplayDate(m)} · ${m.horaInicio}`;
       document.getElementById("empQuestionLabel").textContent = `¿Estás disponible para el ${m.partido}?`;
       document.getElementById("respondedMatchSubtitle").textContent =
         `Personal que ya ha indicado su respuesta para el ${m.partido}.`;
       const supTitle = document.getElementById("admSupervisionMatchTitle");
-      if (supTitle) supTitle.textContent = `${m.partido} (${m.codigo})`;
+      if (supTitle) supTitle.textContent = `${m.partido} (${formatDisplayDate(m)} · ${m.horaInicio})`;
     }
 
     function populateSinceHourSelect() {
@@ -2311,7 +2377,7 @@
       if (!matchObj) return;
       document.getElementById("admPartidoCodigo").value = matchObj.codigo || "";
       document.getElementById("admPartidoNombre").value = matchObj.partido || "";
-      document.getElementById("admPartidoFecha").value = matchObj.fechaTexto || "";
+      document.getElementById("admPartidoFecha").value = matchObj.fechaTexto || `${formatDisplayDate(matchObj)} · ${matchObj.horaInicio}`;
       document.getElementById("admHighRiskChk").checked = Boolean(matchObj.altoRiesgo);
       document.getElementById("admConfirmedChk").checked = Boolean(matchObj.horarioConfirmado);
       document.getElementById("admLockedChk").checked = Boolean(matchObj.bloqueado);
@@ -2341,25 +2407,63 @@
       populateAdminScheduleSelects();
     }
 
+    function toggleAdminCalendarCard() {
+      state.adminCalendarCollapsed = !state.adminCalendarCollapsed;
+      renderAdminMatchesList();
+    }
+
+    function toggleAdminLockedMatches() {
+      state.adminLockedCollapsed = !state.adminLockedCollapsed;
+      renderAdminMatchesList();
+    }
+
+    async function syncNormasRepartoFromAdmin(record) {
+      const isoDate = extractDateSortKey(record);
+      const patch = {
+        hora_inicio: `${record.horaInicio}:00`,
+        apertura_publico_general: `${record.apertura}:00`,
+        alto_riesgo: Boolean(record.altoRiesgo),
+        fecha_hora_confirmada: Boolean(record.horarioConfirmado)
+      };
+      if (isoDate && isoDate !== "9999-12-31") {
+        patch.fecha_partido = isoDate;
+      }
+      await sbClient
+        .from("normas_reparto")
+        .update(patch)
+        .eq("codigo", record.codigo);
+    }
+
     async function saveMatchFromAdmin() {
       const codigo = document.getElementById("admPartidoCodigo").value.trim();
       const partido = document.getElementById("admPartidoNombre").value.trim();
-      const fechaTexto = document.getElementById("admPartidoFecha").value.trim() || `${partido} · ${state.adminFormSchedule.start}`;
+      const rawFecha = document.getElementById("admPartidoFecha").value.trim();
       const altoRiesgo = Boolean(document.getElementById("admHighRiskChk").checked);
       const horarioConfirmado = Boolean(document.getElementById("admConfirmedChk").checked);
       const bloqueado = Boolean(document.getElementById("admLockedChk").checked);
 
       if (!codigo || !partido) {
-        showBanner("admMsg", "Indica al menos el código y el nombre del partido.", "warn");
+        showBanner("admMsg", "Indica al menos el código y el encuentro/partido.", "warn");
         return;
       }
 
       const existingIdx = state.matches.findIndex((m) => m.codigo === codigo);
-      const ordenCalendario = existingIdx >= 0 ? state.matches[existingIdx].orden : state.matches.length + 1;
+      const existingMatch = existingIdx >= 0 ? state.matches[existingIdx] : null;
+      const ordenCalendario = existingMatch ? existingMatch.orden : state.matches.length + 1;
+
+      const tempObj = {
+        fechaISO: existingMatch?.fechaISO || "",
+        fechaTexto: rawFecha || existingMatch?.fechaTexto || `${formatDisplayDate({ fechaISO: existingMatch?.fechaISO, fechaTexto: rawFecha })} · ${state.adminFormSchedule.start}`,
+        horaInicio: state.adminFormSchedule.start
+      };
+      const parsedIso = extractDateSortKey(tempObj);
+      const fechaISO = parsedIso !== "9999-12-31" ? parsedIso : "";
+      const fechaTexto = rawFecha || `${formatDisplayDate({ fechaISO, fechaTexto: rawFecha })} · ${state.adminFormSchedule.start}`;
 
       const record = {
         codigo,
         partido,
+        fechaISO,
         fechaTexto,
         horaInicio: state.adminFormSchedule.start,
         apertura: state.adminFormSchedule.open,
@@ -2396,11 +2500,14 @@
         return;
       }
 
+      await syncNormasRepartoFromAdmin(record).catch(() => {});
+
       if (existingIdx >= 0) {
         state.matches[existingIdx] = { ...state.matches[existingIdx], ...record };
       } else {
         state.matches.push(record);
       }
+      state.matches = sortMatchesByDateHourAndMatch(state.matches);
 
       if (state.activeMatch?.codigo === codigo || horarioConfirmado) {
         applyActiveMatch(record);
@@ -2411,7 +2518,7 @@
 
       showBanner(
         "admMsg",
-        `Partido ${record.partido} (${record.codigo}) sincronizado en Supabase${bloqueado ? " como BLOQUEADO (bloqueo total)" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
+        `Partido ${record.partido} (${record.codigo}) sincronizado${bloqueado ? " como BLOQUEADO" : horarioConfirmado ? " con HORARIO FIJADO" : " en borrador"}.`,
         "ok"
       );
     }
@@ -2432,6 +2539,8 @@
       }
 
       target.horarioConfirmado = nextVal;
+      await syncNormasRepartoFromAdmin(target).catch(() => {});
+
       if (state.activeMatch?.codigo === codigo) {
         applyActiveMatch(target);
       }
@@ -2470,70 +2579,120 @@
       showBanner(
         "admMsg",
         target.bloqueado
-          ? `Partido ${target.partido} BLOQUEADO en Supabase: bloqueo total aplicado (convocatoria, disponibilidad y horas extras).`
-          : `Partido ${target.partido} DESBLOQUEADO en Supabase.`,
+          ? `Partido ${target.partido} BLOQUEADO: bloqueo total aplicado.`
+          : `Partido ${target.partido} DESBLOQUEADO.`,
         "ok"
       );
     }
 
     function renderAdminMatchesList() {
+      const bodyEl = document.getElementById("adminCalendarBody");
       const wrap = document.getElementById("adminMatchesListWrap");
-      if (!wrap) return;
+      const calBtn = document.getElementById("toggleAdminCalendarBtn");
+      const lockBtn = document.getElementById("toggleAdminLockedBtn");
 
-      if (!state.matches.length) {
+      if (!wrap || !bodyEl) return;
+
+      const sortedMatches = sortMatchesByDateHourAndMatch(state.matches || []);
+      const lockedMatches = sortedMatches.filter((m) => Boolean(m.bloqueado));
+      const activeMatches = sortedMatches.filter((m) => !Boolean(m.bloqueado));
+
+      if (calBtn) {
+        calBtn.textContent = state.adminCalendarCollapsed
+          ? `Desplegar lista (${sortedMatches.length})`
+          : "Minimizar lista";
+        calBtn.classList.toggle("active-filter", state.adminCalendarCollapsed);
+      }
+
+      if (lockBtn) {
+        lockBtn.textContent = state.adminLockedCollapsed
+          ? `Mostrar bloqueados (${lockedMatches.length})`
+          : `Minimizar bloqueados (${lockedMatches.length})`;
+        lockBtn.classList.toggle("active-filter", state.adminLockedCollapsed && lockedMatches.length > 0);
+      }
+
+      bodyEl.classList.toggle("hidden", state.adminCalendarCollapsed);
+      if (state.adminCalendarCollapsed) return;
+
+      if (!sortedMatches.length) {
         wrap.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 0;">No hay partidos registrados.</div>`;
         return;
       }
 
-      const rows = state.matches.map((m) => {
-        const statusPill = m.horarioConfirmado
-          ? `<span class="pill-mini pill-ok">Horario fijado</span>`
-          : `<span class="pill-mini pill-pend">Pendiente fijar</span>`;
-        const lockPill = m.bloqueado
+      const renderMatchRow = (m) => {
+        const isSelected = m.codigo === state.activeMatch?.codigo;
+        const statusPill = m.bloqueado
           ? `<span class="pill-mini pill-lock">Bloqueado</span>`
-          : `<span class="pill-mini pill-ok">Abierto</span>`;
-        const riskPill = m.altoRiesgo ? ` · <span style="color:var(--bad);font-weight:700;">Alto riesgo</span>` : "";
+          : m.horarioConfirmado
+            ? `<span class="pill-mini pill-ok">Fijado</span>`
+            : `<span class="pill-mini pill-pend">Pendiente</span>`;
+        const riskTag = m.altoRiesgo ? ` <span class="pill-mini pill-no">Alto riesgo</span>` : "";
 
         return `
-          <tr>
+          <tr class="${m.bloqueado ? "admin-row-locked" : ""}" style="${isSelected ? "outline: 1.5px solid var(--sfc); background: #fff8fa;" : ""}">
+            <td style="white-space:nowrap;"><strong>${formatDisplayDate(m)}</strong></td>
+            <td style="white-space:nowrap;"><strong>${m.horaInicio}</strong></td>
             <td>
-              <strong>${m.partido}</strong>
-              <div style="font-size:11px;color:var(--muted);">${m.codigo} · ${m.fechaTexto}${riskPill}</div>
+              <strong>${m.partido}</strong>${riskTag}
+              <div style="font-size:10px;color:var(--muted);">${m.codigo} · Ap. ${m.apertura} · Fin ${m.finalizacion}</div>
             </td>
-            <td>
-              <div style="font-size:12px;font-weight:700;">Inicio ${m.horaInicio}</div>
-              <div style="font-size:11px;color:var(--muted);">Ap. ${m.apertura} · Desc. ${m.descanso} · Fin ${m.finalizacion}</div>
-            </td>
-            <td>
-              <div style="display:flex;flex-direction:column;gap:4px;">
-                ${statusPill}
-                ${lockPill}
-              </div>
-            </td>
+            <td style="white-space:nowrap;">${statusPill}</td>
             <td style="text-align:right;white-space:nowrap;">
               <button class="mini-toggle-btn" type="button" onclick="toggleMatchLockedQuick('${m.codigo}', ${!m.bloqueado})">
-                ${m.bloqueado ? "Desbloquear" : "Bloquear partido"}
+                ${m.bloqueado ? "Desbloquear" : "Bloquear"}
               </button>
               <button class="mini-toggle-btn" type="button" onclick="toggleMatchConfirmedQuick('${m.codigo}', ${!m.horarioConfirmado})">
-                ${m.horarioConfirmado ? "Quitar fijado" : "Fijar horario"}
+                ${m.horarioConfirmado ? "Quitar fijado" : "Fijar hora"}
               </button>
               <button class="mini-toggle-btn" type="button" onclick="selectMatchByCode('${m.codigo}')">Editar</button>
             </td>
           </tr>
         `;
-      }).join("");
+      };
+
+      const rowsParts = [];
+
+      if (lockedMatches.length > 0) {
+        if (state.adminLockedCollapsed) {
+          rowsParts.push(`
+            <tr class="admin-locked-group-row">
+              <td colspan="5">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span>${lockedMatches.length} ${lockedMatches.length === 1 ? "partido bloqueado minimizado" : "partidos bloqueados minimizados"} (cerrados / disputados)</span>
+                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Desplegar bloqueados</button>
+                </div>
+              </td>
+            </tr>
+          `);
+        } else {
+          rowsParts.push(`
+            <tr class="admin-locked-group-row">
+              <td colspan="5">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <span>Partidos bloqueados (${lockedMatches.length})</span>
+                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar bloqueados</button>
+                </div>
+              </td>
+            </tr>
+          `);
+          lockedMatches.forEach((m) => rowsParts.push(renderMatchRow(m)));
+        }
+      }
+
+      activeMatches.forEach((m) => rowsParts.push(renderMatchRow(m)));
 
       wrap.innerHTML = `
         <table class="data-table">
           <thead>
             <tr>
-              <th>Partido</th>
-              <th>Franja horaria</th>
+              <th>Fecha</th>
+              <th>Hora</th>
+              <th>Encuentro</th>
               <th>Estado</th>
               <th style="text-align:right;">Acciones</th>
             </tr>
           </thead>
-          <tbody>${rows}</tbody>
+          <tbody>${rowsParts.join("")}</tbody>
         </table>
       `;
     }
