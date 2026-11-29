@@ -1441,17 +1441,10 @@
 
           <div class="card">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-              <div>
-                <h2 style="margin: 0; font-size: 16px;">Partidos programados</h2>
-                <p style="margin: 3px 0 0; font-size: 12px; color: var(--muted);">
-                  Ordenados por fecha, hora y encuentro. Minimiza el bloque o los partidos bloqueados para ganar espacio.
-                </p>
-              </div>
+              <h2 style="margin: 0; font-size: 16px;">Partidos programados</h2>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <button id="toggleAdminUpcomingBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Futuros encuentros (0)</button>
-                <button id="toggleAdminLockedBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar bloqueados</button>
-                <button id="toggleAdminCalendarBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminCalendarCard()">Minimizar lista</button>
-                <button class="mini-toggle-btn" type="button" onclick="refreshAdminCalendarAndNormas()">Actualizar</button>
+                <button id="toggleAdminLockedBtn" class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Partidos anteriores (bloqueados)</button>
               </div>
             </div>
 
@@ -1800,7 +1793,6 @@
         end: DEFAULT_MATCHES[0].finalizacion
       },
       adminFormSchedule: buildDefaultSchedule("21:00", false),
-      adminCalendarCollapsed: false,
       adminLockedCollapsed: true,
       adminUpcomingExpanded: false,
       scheduleEditorOpen: false,
@@ -1923,7 +1915,7 @@
         .map((row, idx) => mapNormaRow(row, idx))
         .filter((item) => {
           const alreadyScheduled = programmedCodes.has(item.codigo);
-          return !alreadyScheduled || !item.hasDate;
+          return !alreadyScheduled || !item.hasDate || !item.fechaHoraConfirmada;
         })
         .sort((a, b) => {
           if (a.hasDate !== b.hasDate) return a.hasDate ? 1 : -1;
@@ -1960,11 +1952,6 @@
 
       applyActiveMatch(selected);
       await loadUpcomingNormasFromSupabase();
-    }
-
-    async function refreshAdminCalendarAndNormas() {
-      await loadMatchesFromSupabase();
-      showBanner("admMsg", "Partidos y futuros encuentros (normas_reparto) actualizados.", "ok");
     }
 
     function getVisibleMatchesForCurrentUser() {
@@ -2507,11 +2494,6 @@
       populateAdminScheduleSelects();
     }
 
-    function toggleAdminCalendarCard() {
-      state.adminCalendarCollapsed = !state.adminCalendarCollapsed;
-      renderAdminMatchesList();
-    }
-
     function toggleAdminLockedMatches() {
       state.adminLockedCollapsed = !state.adminLockedCollapsed;
       renderAdminMatchesList();
@@ -2691,43 +2673,27 @@
     }
 
     function renderAdminMatchesList() {
-      const bodyEl = document.getElementById("adminCalendarBody");
       const upcomingWrap = document.getElementById("adminUpcomingMatchesWrap");
       const wrap = document.getElementById("adminMatchesListWrap");
-      const calBtn = document.getElementById("toggleAdminCalendarBtn");
       const lockBtn = document.getElementById("toggleAdminLockedBtn");
       const upcBtn = document.getElementById("toggleAdminUpcomingBtn");
 
-      if (!wrap || !bodyEl || !upcomingWrap) return;
+      if (!wrap || !upcomingWrap) return;
 
       const sortedMatches = sortMatchesByDateHourAndMatch(state.matches || []);
       const lockedMatches = sortedMatches.filter((m) => Boolean(m.bloqueado));
       const activeMatches = sortedMatches.filter((m) => !Boolean(m.bloqueado));
       const upcomingList = state.upcomingNormas || [];
 
-      if (calBtn) {
-        calBtn.textContent = state.adminCalendarCollapsed
-          ? `Desplegar lista (${sortedMatches.length})`
-          : "Minimizar lista";
-        calBtn.classList.toggle("active-filter", state.adminCalendarCollapsed);
-      }
-
       if (lockBtn) {
-        lockBtn.textContent = state.adminLockedCollapsed
-          ? `Mostrar bloqueados (${lockedMatches.length})`
-          : `Minimizar bloqueados (${lockedMatches.length})`;
-        lockBtn.classList.toggle("active-filter", state.adminLockedCollapsed && lockedMatches.length > 0);
+        lockBtn.textContent = `Partidos anteriores (bloqueados) (${lockedMatches.length})`;
+        lockBtn.classList.toggle("active-filter", !state.adminLockedCollapsed && lockedMatches.length > 0);
       }
 
       if (upcBtn) {
-        upcBtn.textContent = state.adminUpcomingExpanded
-          ? `Ocultar futuros encuentros (${upcomingList.length})`
-          : `Futuros encuentros (${upcomingList.length})`;
+        upcBtn.textContent = `Futuros encuentros (${upcomingList.length})`;
         upcBtn.classList.toggle("active-filter", state.adminUpcomingExpanded);
       }
-
-      bodyEl.classList.toggle("hidden", state.adminCalendarCollapsed);
-      if (state.adminCalendarCollapsed) return;
 
       if (!state.adminUpcomingExpanded) {
         upcomingWrap.classList.add("hidden");
@@ -2737,7 +2703,7 @@
         if (!upcomingList.length) {
           upcomingWrap.innerHTML = `
             <div class="upcoming-header">
-              <strong style="font-size:12px;">Futuros encuentros / Pendientes de fecha (normas_reparto)</strong>
+              <strong style="font-size:12px;">Futuros encuentros (normas_reparto)</strong>
               <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
             </div>
             <div style="font-size:12px;color:var(--muted);">No hay futuros encuentros pendientes en normas_reparto.</div>
@@ -2747,7 +2713,7 @@
           upcomingWrap.innerHTML = `
             <div class="upcoming-header">
               <div>
-                <strong style="font-size:12px;">Futuros encuentros / Partidos pendientes de fecha (normas_reparto)</strong>
+                <strong style="font-size:12px;">Futuros encuentros (normas_reparto)</strong>
                 <div style="font-size:11px;color:var(--muted);">${upcomingList.length} en previsión · ${pendingDateCount} sin fecha oficial aún.</div>
               </div>
               <button class="mini-toggle-btn" type="button" onclick="toggleAdminUpcomingMatches()">Ocultar</button>
@@ -2833,8 +2799,8 @@
             <tr class="admin-locked-group-row">
               <td colspan="5">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span>${lockedMatches.length} ${lockedMatches.length === 1 ? "partido bloqueado minimizado" : "partidos bloqueados minimizados"} (cerrados / disputados)</span>
-                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Desplegar bloqueados</button>
+                  <span>Partidos anteriores (bloqueados) (${lockedMatches.length})</span>
+                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Desplegar</button>
                 </div>
               </td>
             </tr>
@@ -2844,8 +2810,8 @@
             <tr class="admin-locked-group-row">
               <td colspan="5">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <span>Partidos bloqueados (${lockedMatches.length})</span>
-                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar bloqueados</button>
+                  <span>Partidos anteriores (bloqueados) (${lockedMatches.length})</span>
+                  <button class="mini-toggle-btn" type="button" onclick="toggleAdminLockedMatches()">Minimizar</button>
                 </div>
               </td>
             </tr>
