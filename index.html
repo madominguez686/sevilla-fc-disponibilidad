@@ -190,6 +190,13 @@
       gap: 10px;
     }
 
+    .match-selector-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     .match-pills-wrap {
       display: flex;
       flex-wrap: wrap;
@@ -1129,10 +1136,13 @@
           <div>
             <div style="font-size: 12px; font-weight: 800;" id="matchSelectorTitle">Partidos con horario fijado</div>
             <div style="font-size: 11px; color: var(--muted);" id="matchSelectorSubtitle">
-              Selecciona el partido sobre el que deseas operar.
+              Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido el añadir horas extras).
             </div>
           </div>
-          <span id="matchSelectorCountBadge" class="pill-mini pill-ok">0 partidos</span>
+          <div class="match-selector-right">
+            <button id="toggleZoneLockedBtn" class="mini-toggle-btn hidden" type="button" onclick="toggleZoneLockedMatches()">Partidos bloqueados (0)</button>
+            <span id="matchSelectorCountBadge" class="pill-mini pill-ok">0 partidos</span>
+          </div>
         </div>
         <div id="matchSelectorChips" class="match-pills-wrap"></div>
       </div>
@@ -1808,6 +1818,7 @@
       adminFormSchedule: buildDefaultSchedule("21:00", false),
       adminLockedCollapsed: true,
       adminUpcomingExpanded: false,
+      zoneLockedCollapsed: true,
       scheduleEditorOpen: false,
       currentUser: null,
       draftAvailable: null,
@@ -2009,6 +2020,11 @@
       );
     }
 
+    function toggleZoneLockedMatches() {
+      state.zoneLockedCollapsed = !state.zoneLockedCollapsed;
+      renderMatchSelectorChips();
+    }
+
     function applyActiveMatch(matchObj) {
       state.activeMatch = { ...matchObj };
       state.confirmado = Boolean(matchObj.horarioConfirmado);
@@ -2086,31 +2102,79 @@
       const badge = document.getElementById("matchSelectorCountBadge");
       const titleEl = document.getElementById("matchSelectorTitle");
       const subEl = document.getElementById("matchSelectorSubtitle");
+      const zoneLockBtn = document.getElementById("toggleZoneLockedBtn");
 
       if (!chipsWrap) return;
 
       const isAdmin = state.currentUser && isAdminRole(state.currentUser.rol);
       const isZone = state.currentUser && isZoneManagerRole(state.currentUser.rol);
-      const list = getVisibleMatchesForCurrentUser();
+      const fullList = getVisibleMatchesForCurrentUser();
 
-      badge.textContent = `${list.length} ${list.length === 1 ? "partido" : "partidos"}`;
+      if (isZone) {
+        const lockedList = fullList.filter((m) => Boolean(m.bloqueado));
+        const unlockedList = fullList.filter((m) => !Boolean(m.bloqueado));
+
+        titleEl.textContent = "Partidos con horario fijado";
+        subEl.textContent = "Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido el añadir horas extras).";
+
+        if (zoneLockBtn) {
+          if (lockedList.length > 0) {
+            zoneLockBtn.classList.remove("hidden");
+            const actionLabel = state.zoneLockedCollapsed ? "Mostrar" : "Ocultar";
+            zoneLockBtn.textContent = `${actionLabel} partidos bloqueados (${lockedList.length})`;
+            zoneLockBtn.classList.toggle("active-filter", !state.zoneLockedCollapsed);
+          } else {
+            zoneLockBtn.classList.add("hidden");
+          }
+        }
+
+        const shownList = state.zoneLockedCollapsed
+          ? unlockedList.concat(
+              unlockedList.some((m) => m.codigo === state.activeMatch?.codigo)
+                ? []
+                : fullList.filter((m) => m.codigo === state.activeMatch?.codigo && m.bloqueado)
+            )
+          : fullList;
+
+        badge.textContent = `${shownList.length} ${shownList.length === 1 ? "partido" : "partidos"}`;
+
+        if (!shownList.length) {
+          chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos desbloqueados con horario fijado. Usa "Mostrar partidos bloqueados" para consultarlos.</div>`;
+          return;
+        }
+
+        chipsWrap.innerHTML = shownList.map((m) => {
+          const active = m.codigo === state.activeMatch?.codigo ? "active" : "";
+          const lockTag = m.bloqueado ? " · Bloqueado" : "";
+          const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
+          return `
+            <button class="match-chip-btn ${active} ${m.bloqueado ? "locked-chip" : ""}" type="button" onclick="selectMatchByCode('${m.codigo}')">
+              ${formatDisplayDate(m)} · ${m.horaInicio} · ${m.partido} (${fixedTag}${lockTag})
+            </button>
+          `;
+        }).join("");
+        return;
+      }
+
+      if (zoneLockBtn) {
+        zoneLockBtn.classList.add("hidden");
+      }
+
+      badge.textContent = `${fullList.length} ${fullList.length === 1 ? "partido" : "partidos"}`;
       if (isAdmin) {
         titleEl.textContent = "Partidos activos con fecha (no bloqueados)";
         subEl.textContent = "Selecciona un partido con fecha para revisar su supervisión o editarlo (los de fecha 'Por fijar' están en Futuros encuentros).";
-      } else if (isZone) {
-        titleEl.textContent = "Partidos con horario fijado";
-        subEl.textContent = "Elige el partido para operar. Los partidos bloqueados bloquean toda edición (incluido extras).";
       } else {
         titleEl.textContent = "Partidos disponibles para responder";
         subEl.textContent = "Solo se muestran los partidos abiertos con horario fijado.";
       }
 
-      if (!list.length) {
+      if (!fullList.length) {
         chipsWrap.innerHTML = `<div style="font-size:12px;color:var(--muted);">No hay partidos con fecha fijada disponibles en este momento.</div>`;
         return;
       }
 
-      chipsWrap.innerHTML = list.map((m) => {
+      chipsWrap.innerHTML = fullList.map((m) => {
         const active = m.codigo === state.activeMatch?.codigo ? "active" : "";
         const lockTag = m.bloqueado ? " · Bloqueado" : "";
         const fixedTag = m.horarioConfirmado ? "Fijado" : "Borrador";
