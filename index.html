@@ -1869,8 +1869,9 @@
       if (match) {
         const hhmm = normalizeHHMM(match[1], "18:00");
         return { scope: "desde", sinceHour: hhmm, label: `Desde las ${hhmm}` };
-        return { scope: "total", sinceHour: "18:00", label: "Disponibilidad total" };
-    }sbClient.auth.onAuthStateChange(async (event, session) => {
+return { scope: "desde", sinceHour: hhmm, label: `Desde las ${hhmm}` };
+return { scope: "total", sinceHour: "18:00", label: "Disponibilidad total" };
+}sbClient.auth.onAuthStateChange(async (event, session) => {
       if (session?.user?.email && !state.currentUser) {
         await resolveAndOpenUserByEmail(session.user.email);
       }
