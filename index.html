@@ -1675,6 +1675,18 @@
       return String(zona || "").trim().toLowerCase() === "zonas vip";
     }
 
+    function isBolsaZone(zona) {
+      const clean = String(zona || "").trim().toLowerCase();
+      return clean === "bolsa" || clean === "bolsa de trabajo" || clean === "sin zona" || clean === "";
+    }
+
+    function canBarsManagerSeeEmployee(empZona, managerZona) {
+      const zEmp = String(empZona || "").trim().toLowerCase();
+      const zMgr = String(managerZona || "").trim().toLowerCase();
+      if (!zMgr || isVipZone(zMgr)) return true;
+      return zEmp === zMgr || isBolsaZone(zEmp);
+    }
+
     function normalizeVipRole(puestoVip) {
       const clean = String(puestoVip || "").trim().toLowerCase();
       if (clean.includes("encargado")) return "Encargado de Barras";
@@ -2397,12 +2409,15 @@
         state.schedule.end = clean;
       }
       renderMatchDoors();
+      rebuildVipOverlapAlerts();
       if (state.zoneSubView === "convocatoria") {
         renderFinalConvocatoriaSheet();
       } else if (state.zoneSubView === "extras") {
         renderExtrasSheet();
       } else if (state.zoneSubView === "firma") {
         renderSignSheet();
+      } else {
+        renderVipOverlapAlerts();
       }
     }
 
@@ -2440,11 +2455,13 @@
     function mapEmployeeRow(data, fallbackEmail) {
       const normalized = (data.email ?? fallbackEmail ?? "").toLowerCase();
       const localFallback = STAFF.find((u) => u.email.toLowerCase() === normalized);
+      const rawZona = data.zona_asignada ?? data.zona ?? data.area ?? localFallback?.zona;
+      const zonaNormalizada = (rawZona && String(rawZona).trim()) ? String(rawZona).trim() : "Bolsa";
       return {
         id: data.id ?? localFallback?.id ?? null,
         ficha: String(data.numero_ficha ?? data.ficha ?? data.codigo_empleado ?? localFallback?.ficha ?? "—"),
         nombre: data.nombre_mostrar ?? data.nombre ?? data.nombre_completo ?? localFallback?.nombre ?? normalized,
-        zona: data.zona_asignada ?? data.zona ?? data.area ?? localFallback?.zona ?? "Sin zona",
+        zona: zonaNormalizada,
         rol: (data.rol ?? localFallback?.rol ?? "camarero").toLowerCase(),
         activo: data.activo !== undefined ? Boolean(data.activo) : true,
         email: normalized
@@ -2637,7 +2654,7 @@
         document.getElementById("signSheetZoneLabel").textContent = user.zona;
         document.getElementById("encZoneSubtitle").textContent = vipMode
           ? "Zonas VIP · Espacios y palcos VIP · Puestos: Encargado de Barras (22,96 €), Camarero (21,22 €) y Azafata (22,68 €). Prioridad de barras ante solapes."
-          : `Zona ${user.zona} · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
+          : `Zona ${user.zona} (+ Bolsa) · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
         renderVisibilityControl();
         switchZoneView(state.zoneSubView);
       } else {
@@ -3352,7 +3369,7 @@
           return {
             nombre: emp?.nombre || "Empleado",
             ficha: emp?.ficha || "—",
-            zona: emp?.zona || "Sin zona",
+            zona: emp?.zona || "Bolsa",
             disponible: disp,
             detalleDisp: parsed.label,
             hadDrop,
@@ -3428,6 +3445,18 @@
       }
     }
 
+    function intervalsOverlap(startA, endA, startB, endB) {
+      let sA = toMinutesFromHHMM(startA);
+      let eA = toMinutesFromHHMM(endA);
+      if (eA <= sA) eA += 1440;
+
+      let sB = toMinutesFromHHMM(startB);
+      let eB = toMinutesFromHHMM(endB);
+      if (eB <= sB) eB += 1440;
+
+      return sA < eB && sB < eA;
+    }
+
     function computeVipEffectiveEnd(vipHoraEntrada, empId) {
       const matchEnd = state.schedule.end;
       const barInfo = state.barsAssignmentsByEmp[String(empId)];
@@ -3448,7 +3477,7 @@
         };
       }
 
-      if (barStartMins < vipStartMins) {
+      if (intervalsOverlap(vipHoraEntrada, matchEnd, barInfo.horaEntrada, matchEnd)) {
         return {
           salidaEfectiva: matchEnd,
           tieneSolape: true,
@@ -3611,7 +3640,8 @@
 
     async function loadAllAvailabilitiesForManager() {
       const matchCode = getMatchCode();
-      const vipMode = isVipZone(state.currentUser?.zona);
+      const managerZona = state.currentUser?.zona || "";
+      const vipMode = isVipZone(managerZona);
 
       const { data: convs, error } = await sbClient
         .from("convocatorias")
@@ -3682,7 +3712,7 @@
           const empDb = byId.get(empIdStr);
           const ficha = String(empDb?.ficha ?? empIdStr);
           const nombre = empDb?.nombre ?? "Empleado";
-          const zona = empDb?.zona ?? "Sin zona";
+          const zona = empDb?.zona ?? "Bolsa";
           const disponible = Boolean(row.disponible);
           const parsed = parseAvailabilityFromStored(row.margen_horas, disponible);
           const vRow = vipByEmp.get(empIdStr);
@@ -3732,6 +3762,8 @@
         return;
       }
 
+      // Modo zona de barras (Preferencia, Fondo, Gol Norte, Gol Sur):
+      // Mantiene intacto el filtro de zona asignada + Bolsa y no oculta convocados de Zonas VIP.
       const merged = {};
       const configs = {};
       const dbDrops = [];
@@ -3746,9 +3778,14 @@
 
         const empIdStr = String(row.empleado_id);
         const empDb = byId.get(empIdStr);
+        const zona = empDb?.zona ?? "Bolsa";
+
+        if (!canBarsManagerSeeEmployee(zona, managerZona)) {
+          return;
+        }
+
         const ficha = String(empDb?.ficha ?? empIdStr);
         const nombre = empDb?.nombre ?? "Empleado";
-        const zona = empDb?.zona ?? "Sin zona";
         const horaClean = normalizeHHMM(row.hora_entrada, "19:30");
         const rolNormalizado = normalizeRoleKey(row.puesto_rol || empDb?.rol || "camarero");
         const disponible = Boolean(row.disponible);
@@ -4299,7 +4336,11 @@
     }
 
     function getAvailableEmployees() {
-      return Object.values(state.availabilities).filter((item) => item.disponible);
+      const managerZona = state.currentUser?.zona || "";
+      return Object.values(state.availabilities).filter((item) => {
+        if (!item.disponible) return false;
+        return canBarsManagerSeeEmployee(item.zona, managerZona);
+      });
     }
 
     function getAssignedEmployeeIds(excludeBarra = null, excludeSlotIndex = -1) {
@@ -4315,9 +4356,12 @@
 
     function renderRespondedTable() {
       const wrap = document.getElementById("respondedTableWrap");
-      const responded = Object.values(state.availabilities);
+      const managerZona = state.currentUser?.zona || "";
+      const vipMode = isVipZone(managerZona);
+      const responded = Object.values(state.availabilities).filter((r) =>
+        canBarsManagerSeeEmployee(r.zona, managerZona)
+      );
       const disponibles = responded.filter((r) => r.disponible);
-      const vipMode = isVipZone(state.currentUser?.zona);
       document.getElementById("encCount").textContent = `${disponibles.length} disponibles`;
 
       if (!responded.length) {
@@ -4373,11 +4417,13 @@
       const body = document.getElementById("pendingListBody");
       const btn = document.getElementById("togglePendingBtn");
       const badge = document.getElementById("pendingCountBadge");
+      const managerZona = state.currentUser?.zona || "";
 
       const respondedIds = new Set(Object.keys(state.availabilities));
       const pending = (state.allEmployees || []).filter((emp) => {
         if (isZoneManagerRole(emp.rol) || isAdminRole(emp.rol)) return false;
         if (!emp.id) return false;
+        if (!canBarsManagerSeeEmployee(emp.zona, managerZona)) return false;
         return !respondedIds.has(String(emp.id));
       });
 
@@ -4612,9 +4658,10 @@
             ...candidatePool.map((d) => {
               const selected = String(sl.empleadoId) === String(d.empleadoId) ? "selected" : "";
               const barTag = vipMode && state.barsAssignmentsByEmp[String(d.empleadoId)]
-                ? ` · Barras ${state.barsAssignmentsByEmp[String(d.empleadoId)].horaEntrada}`
+                ? ` · Barras: ${state.barsAssignmentsByEmp[String(d.empleadoId)].barra} ${state.barsAssignmentsByEmp[String(d.empleadoId)].horaEntrada}`
                 : "";
-              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha} · ${d.margen}${barTag})</option>`;
+              const zoneOriginTag = vipMode ? ` · ${d.zona}` : (isBolsaZone(d.zona) ? " · Bolsa" : "");
+              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${zoneOriginTag} · ${d.margen}${barTag})</option>`;
             })
           ].join("");
 
@@ -4708,7 +4755,7 @@
           if (vipMode) return postOrderMap.has(item.barraAsignada);
           const zUser = String(state.currentUser?.zona || "").trim().toLowerCase();
           if (!zUser) return true;
-          return postOrderMap.has(item.barraAsignada) || String(item.zona || "").trim().toLowerCase() === zUser;
+          return postOrderMap.has(item.barraAsignada) || canBarsManagerSeeEmployee(item.zona, zUser);
         })
         .sort((a, b) => {
           const oa = postOrderMap.has(a.barraAsignada) ? postOrderMap.get(a.barraAsignada) : 999;
