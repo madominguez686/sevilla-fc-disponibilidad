@@ -1772,7 +1772,7 @@
     }
 
     function getEffectiveExitHour(row, fallbackExitHHMM) {
-      if (row && isVipKitchenPost(row.barraAsignada) && row.horaSalidaCustom) {
+      if (row && (isVipKitchenPost(row.barraAsignada) || isVipZoneName(row.zona)) && row.horaSalidaCustom) {
         return normalizeHHMM(row.horaSalidaCustom, fallbackExitHHMM);
       }
       return fallbackExitHHMM;
@@ -2574,7 +2574,7 @@
         document.getElementById("extrasSheetZoneLabel").textContent = user.zona;
         document.getElementById("signSheetZoneLabel").textContent = user.zona;
         document.getElementById("encZoneSubtitle").textContent = isVipZoneName(user.zona)
-          ? `Zonas VIP · Preparación de Cocina VIP (Encargado de Barras, Camarero y Azafata con entrada/salida) y Salas/Palcos VIP (Camarero y Azafata).`
+          ? `Zonas VIP · Entrada y salida individual en todos los puestos VIP (Preparación de Cocina VIP, Salas y Palcos VIP) con todo el personal disponible.`
           : `Zona ${user.zona} · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
         renderVisibilityControl();
         switchZoneView(state.zoneSubView);
@@ -3046,7 +3046,7 @@
         asignadosRows.forEach((r) => {
           const emp = byId.get(String(r.empleado_id));
           const roleKey = normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero");
-          const rowSalida = (isVipKitchenPost(r.barra_asignada) && r.hora_salida)
+          const rowSalida = ((isVipKitchenPost(r.barra_asignada) || isVipZoneName(emp?.zona)) && r.hora_salida)
             ? normalizeHHMM(r.hora_salida, horaSalida)
             : horaSalida;
           const baseH = computeShiftHours(normalizeHHMM(r.hora_entrada, "19:30"), rowSalida);
@@ -3171,7 +3171,7 @@
             barra: r.barra_asignada,
             rolKey: normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero"),
             horaEntrada: normalizeHHMM(r.hora_entrada, "19:30"),
-            horaSalida: (isVipKitchenPost(r.barra_asignada) && r.hora_salida) ? normalizeHHMM(r.hora_salida, horaSalida) : horaSalida,
+            horaSalida: ((isVipKitchenPost(r.barra_asignada) || isVipZoneName(emp?.zona)) && r.hora_salida) ? normalizeHHMM(r.hora_salida, horaSalida) : horaSalida,
             horasExtra: sanitizeExtraHours(r.horas_extra)
           };
         })
@@ -3403,7 +3403,7 @@
         const nombre = empDb?.nombre ?? "Empleado";
         const zona = empDb?.zona ?? "Sin zona";
         const horaClean = normalizeHHMM(row.hora_entrada, "19:30");
-        const horaSalidaClean = row.hora_salida ? normalizeHHMM(row.hora_salida, "") : "";
+        const horaSalidaClean = row.hora_salida ? normalizeHHMM(row.hora_salida, "") : (isVipZoneName(zona) ? state.schedule.end : "");
         const rolNormalizado = normalizeRoleKey(row.puesto_rol || empDb?.rol || "camarero");
         const disponible = Boolean(row.disponible);
         const barraAsignada = disponible ? (row.barra_asignada || "") : "";
@@ -3944,6 +3944,108 @@
       renderPendingSection();
     }
 
+    function getVipTimeSlotsForPost(barra) {
+      if (isVipKitchenPost(barra)) return VIP_KITCHEN_TIME_SLOTS;
+      const baseSet = new Set([...TIME_SLOTS, ...buildQuarterHourSlots("15:00", "23:45")]);
+      const extraLate = ["00:00", "00:15", "00:30", "00:45", "01:00"];
+      extraLate.forEach((t) => baseSet.add(t));
+      return Array.from(baseSet).sort((a, b) => toMinutesFromHHMM(a) - toMinutesFromHHMM(b));
+    }
+
+    function getShiftIntervalMinutes(startHHMM, endHHMM) {
+      const s = toMinutesFromHHMM(startHHMM);
+      let e = toMinutesFromHHMM(endHHMM);
+      if (e <= s) e += 1440;
+      return { start: s, end: e };
+    }
+
+    function doIntervalsOverlap(startA, endA, startB, endB) {
+      return startA < endB && endA > startB;
+    }
+
+    // Devuelve el conflicto si la persona está convocada en otra zona/barra con solapamiento horario.
+    // Se da prioridad a las zonas de barras / otras zonas: el aviso se muestra en Zonas VIP.
+    function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM) {
+      if (!empleadoId) return null;
+      const empIdStr = String(empleadoId);
+      const vipInterval = getShiftIntervalMinutes(
+        normalizeHHMM(vipStartHHMM, "19:30"),
+        normalizeHHMM(vipEndHHMM, state.schedule.end || "22:45")
+      );
+
+      const conflicts = [];
+      Object.values(state.availabilities || {}).forEach((rec) => {
+        if (String(rec.empleadoId) !== empIdStr) return;
+        if (!rec.disponible || !rec.barraAsignada) return;
+        if (isVipZoneName(rec.zona)) return;
+
+        const otherStart = normalizeHHMM(rec.horaEntrada, state.schedule.open || "20:00");
+        const otherEnd = normalizeHHMM(rec.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
+        const otherInterval = getShiftIntervalMinutes(otherStart, otherEnd);
+
+        if (doIntervalsOverlap(vipInterval.start, vipInterval.end, otherInterval.start, otherInterval.end)) {
+          conflicts.push({
+            zona: rec.zona || "Zona exterior",
+            barra: rec.barraAsignada,
+            horaEntrada: otherStart,
+            horaSalida: otherEnd
+          });
+        }
+      });
+
+      return conflicts.length ? conflicts[0] : null;
+    }
+
+    function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
+      const takenInVip = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
+      const poolMap = new Map();
+
+      (state.allEmployees || []).forEach((emp) => {
+        if (!emp.id) return;
+        if (isAdminRole(emp.rol) || isZoneManagerRole(emp.rol)) return;
+        const empIdStr = String(emp.id);
+        if (takenInVip.has(empIdStr)) return;
+
+        const avail = state.availabilities[empIdStr];
+        if (avail && avail.disponible === false) return;
+
+        const margenLabel = avail && avail.disponible ? avail.margen : "Disponible (plantilla)";
+        poolMap.set(empIdStr, {
+          empleadoId: empIdStr,
+          ficha: emp.ficha,
+          nombre: emp.nombre,
+          zona: emp.zona,
+          rol: emp.rol,
+          margen: margenLabel,
+          hasExplicitAvail: Boolean(avail && avail.disponible)
+        });
+      });
+
+      Object.values(state.availabilities || {}).forEach((avail) => {
+        if (!avail || !avail.empleadoId) return;
+        const empIdStr = String(avail.empleadoId);
+        if (!avail.disponible || takenInVip.has(empIdStr)) return;
+        if (!poolMap.has(empIdStr)) {
+          poolMap.set(empIdStr, {
+            empleadoId: empIdStr,
+            ficha: avail.ficha,
+            nombre: avail.nombre,
+            zona: avail.zona,
+            rol: avail.puestoRol || "camarero",
+            margen: avail.margen || "Disponible",
+            hasExplicitAvail: true
+          });
+        }
+      });
+
+      return Array.from(poolMap.values()).sort((a, b) => {
+        if (Number(b.hasExplicitAvail) !== Number(a.hasExplicitAvail)) {
+          return Number(b.hasExplicitAvail) - Number(a.hasExplicitAvail);
+        }
+        return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
+      });
+    }
+
     function getAvailableEmployees() {
       return Object.values(state.availabilities).filter((item) => item.disponible);
     }
@@ -4123,6 +4225,9 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
+      if (isVipZoneName(state.currentUser?.zona)) {
+        renderPostsAssembly();
+      }
     }
 
     function onSlotExitHourChange(barra, slotIndex, horaSalida) {
@@ -4130,6 +4235,9 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].horaSalida = normalizeHHMM(horaSalida, state.schedule.end || "22:45");
+      if (isVipZoneName(state.currentUser?.zona)) {
+        renderPostsAssembly();
+      }
     }
 
     async function savePostSlot(barra, slotIndex) {
@@ -4143,52 +4251,78 @@
       if (!slot) return;
 
       if (!slot.empleadoId) {
-        showBanner("encMsg", `Selecciona una persona disponible para el hueco ${slotIndex + 1} de ${barra}.`, "warn");
-        return;
-      }
-
-      const empRecord = state.availabilities[String(slot.empleadoId)];
-      if (!empRecord) {
-        showBanner("encMsg", "No se encontró el registro de disponibilidad del empleado seleccionado.", "err");
+        showBanner("encMsg", `Selecciona una persona para el hueco ${slotIndex + 1} de ${barra}.`, "warn");
         return;
       }
 
       const isVip = isVipZoneName(state.currentUser?.zona);
       const isVipKitchen = isVipKitchenPost(barra);
       const horaLimpia = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : "19:30");
-      const horaSalidaLimpia = isVipKitchen
+      const horaSalidaLimpia = isVip
         ? normalizeHHMM(slot.horaSalida, state.schedule.end || "22:45")
         : null;
 
+      let empRecord = state.availabilities[String(slot.empleadoId)];
+      if (!empRecord && isVip) {
+        const empBase = (state.allEmployees || []).find((e) => String(e.id) === String(slot.empleadoId));
+        if (!empBase) {
+          showBanner("encMsg", "No se encontró el empleado seleccionado en la plantilla.", "err");
+          return;
+        }
+        empRecord = {
+          convocatoriaId: null,
+          empleadoId: String(empBase.id),
+          ficha: empBase.ficha,
+          nombre: empBase.nombre,
+          zona: empBase.zona,
+          disponible: true,
+          margen: "Disponible (asignado VIP)",
+          barraAsignada: "",
+          horaEntrada: horaLimpia,
+          horaSalidaCustom: horaSalidaLimpia || "",
+          puestoRol: normalizeRoleKey(slot.rol),
+          horasExtra: 0,
+          bajaTrasConvocatoria: false,
+          puestoBaja: ""
+        };
+      } else if (!empRecord) {
+        showBanner("encMsg", "No se encontró el registro de disponibilidad del empleado seleccionado.", "err");
+        return;
+      }
+
+      const conflict = isVip
+        ? getNonVipConvocatoriaConflict(empRecord.empleadoId, horaLimpia, horaSalidaLimpia || state.schedule.end)
+        : null;
+
       const updatePayload = {
+        partido_id: matchCode,
+        empleado_id: empRecord.empleadoId,
+        disponible: true,
+        margen_horas: empRecord.margen || "Disponible",
         barra_asignada: barra,
         hora_entrada: horaLimpia,
         puesto_rol: slot.rol,
         baja_tras_convocatoria: false,
         puesto_baja: null
       };
-      if (isVipKitchen) {
+      if (isVip) {
         updatePayload.hora_salida = horaSalidaLimpia;
       }
 
       let { error } = await sbClient
         .from("convocatorias")
-        .update(updatePayload)
-        .eq("partido_id", matchCode)
-        .eq("empleado_id", empRecord.empleadoId);
+        .upsert(updatePayload, { onConflict: "partido_id,empleado_id" });
 
-      if (error && isVipKitchen && String(error.message || "").toLowerCase().includes("hora_salida")) {
+      if (error && isVip && String(error.message || "").toLowerCase().includes("hora_salida")) {
         delete updatePayload.hora_salida;
         const retry = await sbClient
           .from("convocatorias")
-          .update(updatePayload)
-          .eq("partido_id", matchCode)
-          .eq("empleado_id", empRecord.empleadoId);
+          .upsert(updatePayload, { onConflict: "partido_id,empleado_id" });
         error = retry.error;
         if (!error) {
           showBanner(
             "encMsg",
-            `Guardado ${empRecord.nombre} en ${barra} (${horaLimpia} - ${horaSalidaLimpia}). Nota: añade la columna "hora_salida" (text) en la tabla "convocatorias" de Supabase para persistir la salida personalizada.`,
+            `Guardado ${empRecord.nombre} en ${barra} (${horaLimpia} - ${horaSalidaLimpia}). Nota: añade la columna "hora_salida" (text) en la tabla "convocatorias" de Supabase para persistir la salida individual en Zonas VIP.`,
             "warn"
           );
         }
@@ -4199,12 +4333,14 @@
         return;
       }
 
+      empRecord.disponible = true;
       empRecord.barraAsignada = barra;
       empRecord.horaEntrada = horaLimpia;
-      empRecord.horaSalidaCustom = isVipKitchen ? horaSalidaLimpia : "";
+      empRecord.horaSalidaCustom = isVip ? horaSalidaLimpia : "";
       empRecord.puestoRol = normalizeRoleKey(slot.rol);
       empRecord.bajaTrasConvocatoria = false;
       empRecord.puestoBaja = "";
+      state.availabilities[String(empRecord.empleadoId)] = empRecord;
       slot.huecoLibre = false;
 
       (state.dropAlerts || []).forEach((al) => {
@@ -4214,11 +4350,17 @@
       });
 
       const roleDisplay = getRoleDisplayName(normalizeRoleKey(slot.rol), isVip);
-      const horarioMsg = isVipKitchen ? `de ${horaLimpia} a ${horaSalidaLimpia}` : `a las ${horaLimpia}`;
+      const horarioMsg = isVip ? `de ${horaLimpia} a ${horaSalidaLimpia}` : `a las ${horaLimpia}`;
 
       renderDropAlerts();
       renderPostsAssembly();
-      if (!isVipKitchen || updatePayload.hora_salida !== undefined) {
+      if (conflict) {
+        showBanner(
+          "encMsg",
+          `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}. AVISO DE SOLAPAMIENTO: ${empRecord.nombre} está convocada en ${conflict.zona} (${conflict.barra}) de ${conflict.horaEntrada} a ${conflict.horaSalida} y se pisan los horarios (se da prioridad a barras/zonas; revisa la convocatoria de Zonas VIP).`,
+          "warn"
+        );
+      } else if (!isVip || updatePayload.hora_salida !== undefined) {
         showBanner("encMsg", `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}.`, "ok");
       }
       renderRespondedTable();
@@ -4240,9 +4382,10 @@
         const cfg = ensurePostConfig(post.barra);
         const safePostId = post.id;
         const isVipKitchen = isVip && isVipKitchenPost(post.barra);
+        const showDualTime = isVip;
         const allowEnc = !isVip || isVipKitchen;
         const allowAza = isVip;
-        const slotPoolHours = isVipKitchen ? VIP_KITCHEN_TIME_SLOTS : TIME_SLOTS;
+        const slotPoolHours = isVip ? getVipTimeSlotsForPost(post.barra) : TIME_SLOTS;
 
         let encIdx = 0;
         let camIdx = 0;
@@ -4253,29 +4396,50 @@
           else if (sl.rol === "azafata") azaIdx += 1;
           else camIdx += 1;
 
-          const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
-          const candidatePool = disponibles.filter(
-            (d) => !takenElsewhere.has(String(d.empleadoId)) || String(d.empleadoId) === String(sl.empleadoId)
-          );
+          let candidatePool = [];
+          if (isVip) {
+            candidatePool = getVipCandidatePool(post.barra, sIdx);
+            if (sl.empleadoId && !candidatePool.some((c) => String(c.empleadoId) === String(sl.empleadoId))) {
+              const av = state.availabilities[String(sl.empleadoId)];
+              const em = (state.allEmployees || []).find((e) => String(e.id) === String(sl.empleadoId));
+              if (av || em) {
+                candidatePool.unshift({
+                  empleadoId: String(sl.empleadoId),
+                  ficha: av?.ficha || em?.ficha || "—",
+                  nombre: av?.nombre || em?.nombre || "Empleado",
+                  zona: av?.zona || em?.zona || "—",
+                  rol: sl.rol,
+                  margen: av?.margen || "Asignado",
+                  hasExplicitAvail: Boolean(av?.disponible)
+                });
+              }
+            }
+          } else {
+            const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
+            candidatePool = disponibles.filter(
+              (d) => !takenElsewhere.has(String(d.empleadoId)) || String(d.empleadoId) === String(sl.empleadoId)
+            );
+          }
 
           const roleDisplay = getRoleDisplayName(normalizeRoleKey(sl.rol), isVip);
           const isFreeSlot = !sl.empleadoId && Boolean(sl.huecoLibre);
           const placeholderText = isFreeSlot
             ? `-- HUECO LIBRE por baja (${roleDisplay}) --`
-            : `-- Elegir disponible (${roleDisplay}) --`;
+            : `-- Elegir ${isVip ? "personal" : "disponible"} (${roleDisplay}) --`;
 
           const empOptions = [
             `<option value="">${placeholderText}</option>`,
             ...candidatePool.map((d) => {
               const selected = String(sl.empleadoId) === String(d.empleadoId) ? "selected" : "";
-              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha} · ${d.margen})</option>`;
+              const extraZoneInfo = isVip && d.zona ? ` · ${d.zona}` : "";
+              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${extraZoneInfo} · ${d.margen})</option>`;
             })
           ].join("");
 
           const currentSlotHour = normalizeHHMM(sl.hora, isVipKitchen ? "16:00" : "19:30");
           const hourOptions = slotPoolHours.map((t) => {
             const selected = currentSlotHour === t ? "selected" : "";
-            return `<option value="${t}" ${selected}>${isVipKitchen ? `Ent. ${t}` : t}</option>`;
+            return `<option value="${t}" ${selected}>${showDualTime ? `Ent. ${t}` : t}</option>`;
           }).join("");
 
           const currentExitHour = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
@@ -4283,6 +4447,10 @@
             const selected = currentExitHour === t ? "selected" : "";
             return `<option value="${t}" ${selected}>Sal. ${t}</option>`;
           }).join("");
+
+          const conflict = (isVip && sl.empleadoId)
+            ? getNonVipConvocatoriaConflict(sl.empleadoId, currentSlotHour, currentExitHour)
+            : null;
 
           const roleNumber = sl.rol === "encargado" ? encIdx : (sl.rol === "azafata" ? azaIdx : camIdx);
           const roleLabel = isFreeSlot
@@ -4293,7 +4461,7 @@
             : (sl.rol === "encargado" ? "slot-role-tag" : (sl.rol === "azafata" ? "slot-role-tag azafata" : "slot-role-tag camarero"));
 
           return `
-            <div class="slot-row ${isVipKitchen ? "slot-row-dual-time" : ""} ${isFreeSlot ? "free-slot" : ""}">
+            <div class="slot-row ${showDualTime ? "slot-row-dual-time" : ""} ${isFreeSlot ? "free-slot" : ""}" style="${conflict ? "border-color:#f59e0b;background:#fffbeb;" : ""}">
               <span class="${roleClass}">${roleLabel}</span>
               <select ${locked ? "disabled" : ""} onchange="onSlotEmployeeChange('${post.barra}', ${sIdx}, this.value)">
                 ${empOptions}
@@ -4301,12 +4469,17 @@
               <select title="Hora de entrada" ${locked ? "disabled" : ""} onchange="onSlotHourChange('${post.barra}', ${sIdx}, this.value)">
                 ${hourOptions}
               </select>
-              ${isVipKitchen ? `
+              ${showDualTime ? `
                 <select title="Hora de salida" ${locked ? "disabled" : ""} onchange="onSlotExitHourChange('${post.barra}', ${sIdx}, this.value)">
                   ${exitHourOptions}
                 </select>
               ` : ""}
               <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
+              ${conflict ? `
+                <div style="grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px;">
+                  Aviso: esta persona está convocada en <strong>${conflict.zona}</strong> (${conflict.barra}) de <strong>${conflict.horaEntrada}</strong> a <strong>${conflict.horaSalida}</strong> y se pisan los horarios. Se da prioridad a barras/zonas; cambia su convocatoria en Zonas VIP si procede.
+                </div>
+              ` : ""}
             </div>
           `;
         }).join("");
