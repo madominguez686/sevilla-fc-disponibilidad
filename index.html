@@ -3998,52 +3998,32 @@
 
     function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
       const takenInVip = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
+      const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
       const poolMap = new Map();
-
-      (state.allEmployees || []).forEach((emp) => {
-        if (!emp.id) return;
-        if (isAdminRole(emp.rol) || isZoneManagerRole(emp.rol)) return;
-        const empIdStr = String(emp.id);
-        if (takenInVip.has(empIdStr)) return;
-
-        const avail = state.availabilities[empIdStr];
-        if (avail && avail.disponible === false) return;
-
-        const margenLabel = avail && avail.disponible ? avail.margen : "Disponible (plantilla)";
-        poolMap.set(empIdStr, {
-          empleadoId: empIdStr,
-          ficha: emp.ficha,
-          nombre: emp.nombre,
-          zona: emp.zona,
-          rol: emp.rol,
-          margen: margenLabel,
-          hasExplicitAvail: Boolean(avail && avail.disponible)
-        });
-      });
 
       Object.values(state.availabilities || {}).forEach((avail) => {
         if (!avail || !avail.empleadoId) return;
+        if (!avail.disponible) return;
         const empIdStr = String(avail.empleadoId);
-        if (!avail.disponible || takenInVip.has(empIdStr)) return;
-        if (!poolMap.has(empIdStr)) {
-          poolMap.set(empIdStr, {
-            empleadoId: empIdStr,
-            ficha: avail.ficha,
-            nombre: avail.nombre,
-            zona: avail.zona,
-            rol: avail.puestoRol || "camarero",
-            margen: avail.margen || "Disponible",
-            hasExplicitAvail: true
-          });
-        }
+        if (takenInVip.has(empIdStr)) return;
+
+        const emp = empById.get(empIdStr);
+        if (emp && (isAdminRole(emp.rol) || isZoneManagerRole(emp.rol))) return;
+
+        poolMap.set(empIdStr, {
+          empleadoId: empIdStr,
+          ficha: emp?.ficha || avail.ficha || "—",
+          nombre: emp?.nombre || avail.nombre || "Empleado",
+          zona: emp?.zona || avail.zona || "—",
+          rol: emp?.rol || avail.puestoRol || "camarero",
+          margen: avail.margen || "Disponible",
+          hasExplicitAvail: true
+        });
       });
 
-      return Array.from(poolMap.values()).sort((a, b) => {
-        if (Number(b.hasExplicitAvail) !== Number(a.hasExplicitAvail)) {
-          return Number(b.hasExplicitAvail) - Number(a.hasExplicitAvail);
-        }
-        return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
-      });
+      return Array.from(poolMap.values()).sort((a, b) =>
+        String(a.nombre || "").localeCompare(String(b.nombre || ""), "es")
+      );
     }
 
     function getAvailableEmployees() {
@@ -4425,7 +4405,7 @@
           const isFreeSlot = !sl.empleadoId && Boolean(sl.huecoLibre);
           const placeholderText = isFreeSlot
             ? `-- HUECO LIBRE por baja (${roleDisplay}) --`
-            : `-- Elegir ${isVip ? "personal" : "disponible"} (${roleDisplay}) --`;
+            : `-- Elegir disponible (${roleDisplay}) --`;
 
           const empOptions = [
             `<option value="">${placeholderText}</option>`,
