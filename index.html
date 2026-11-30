@@ -1771,8 +1771,15 @@
       return b === "preparación de cocina vip" || b === "preparacion de cocina vip";
     }
 
+    function isVipPostName(barra) {
+      const b = String(barra || "").trim().toLowerCase();
+      if (!b) return false;
+      if (isVipKitchenPost(b)) return true;
+      return b.includes(" vip") || b.startsWith("vip ") || ["sky", "glasgow", "varsovia", "antepalco", "vip arza", "palcos"].includes(b);
+    }
+
     function getEffectiveExitHour(row, fallbackExitHHMM) {
-      if (row && (isVipKitchenPost(row.barraAsignada) || isVipZoneName(row.zona)) && row.horaSalidaCustom) {
+      if (row && (isVipPostName(row.barraAsignada) || isVipZoneName(row.zona)) && row.horaSalidaCustom) {
         return normalizeHHMM(row.horaSalidaCustom, fallbackExitHHMM);
       }
       return fallbackExitHHMM;
@@ -3977,7 +3984,7 @@
       Object.values(state.availabilities || {}).forEach((rec) => {
         if (String(rec.empleadoId) !== empIdStr) return;
         if (!rec.disponible || !rec.barraAsignada) return;
-        if (isVipZoneName(rec.zona)) return;
+        if (isVipZoneName(rec.zona) || isVipPostName(rec.barraAsignada)) return;
 
         const otherStart = normalizeHHMM(rec.horaEntrada, state.schedule.open || "20:00");
         const otherEnd = normalizeHHMM(rec.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
@@ -4510,7 +4517,10 @@
         .filter((item) => {
           const zUser = String(state.currentUser?.zona || "").trim().toLowerCase();
           if (!zUser) return true;
-          return postOrderMap.has(item.barraAsignada) || String(item.zona || "").trim().toLowerCase() === zUser;
+          if (posts.length) {
+            return postOrderMap.has(item.barraAsignada);
+          }
+          return String(item.zona || "").trim().toLowerCase() === zUser;
         })
         .sort((a, b) => {
           const oa = postOrderMap.has(a.barraAsignada) ? postOrderMap.get(a.barraAsignada) : 999;
