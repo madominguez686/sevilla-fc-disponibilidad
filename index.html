@@ -4403,9 +4403,22 @@
             }
           } else {
             const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
-            candidatePool = disponibles.filter(
-              (d) => !takenElsewhere.has(String(d.empleadoId)) || String(d.empleadoId) === String(sl.empleadoId)
-            );
+            const currentSlotHourForCheck = normalizeHHMM(sl.hora, "19:30");
+            const currentSlotEndForCheck = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
+            const targetInterval = getShiftIntervalMinutes(currentSlotHourForCheck, currentSlotEndForCheck);
+
+            candidatePool = disponibles.filter((d) => {
+              const empIdStr = String(d.empleadoId);
+              if (empIdStr === String(sl.empleadoId)) return true;
+              if (!takenElsewhere.has(empIdStr)) return true;
+
+              // Si ya tiene asignación (por ejemplo en Cocina VIP de 16:00 a 20:00),
+              // permitir seleccionarlo en barras/zonas si NO se solapan los tramos horarios.
+              const prevStart = normalizeHHMM(d.horaEntrada, state.schedule.open || "20:00");
+              const prevEnd = normalizeHHMM(d.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
+              const prevInterval = getShiftIntervalMinutes(prevStart, prevEnd);
+              return !doIntervalsOverlap(prevInterval.start, prevInterval.end, targetInterval.start, targetInterval.end);
+            });
           }
 
           const roleDisplay = getRoleDisplayName(normalizeRoleKey(sl.rol), isVip);
