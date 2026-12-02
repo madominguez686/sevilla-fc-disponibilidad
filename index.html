@@ -15,6 +15,7 @@
       --sfc: #d50032;
       --sfc-dark: #9e0024;
       --sfc-soft: #fff1f4;
+      --adecco: #e30638;
       --ok: #059669;
       --ok-soft: #ecfdf5;
       --warn: #d97706;
@@ -130,6 +131,47 @@
       margin: 4px 0 0;
       font-size: 13px;
       opacity: 0.92;
+    }
+
+    .adecco-hero-box {
+      margin-top: 14px;
+      background: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 14px;
+      padding: 18px 16px;
+      color: var(--text);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+    }
+
+    .adecco-brand-svg {
+      width: 172px;
+      height: auto;
+      display: block;
+    }
+
+    .adecco-hero-caption {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+    }
+
+    .adecco-hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--adecco);
+      background: #fff1f4;
+      border: 1px solid #fecdd3;
+      padding: 4px 10px;
+      border-radius: 999px;
     }
 
     .match-box {
@@ -1128,7 +1170,37 @@
       <h1>Disponibilidad de Partido</h1>
       <p class="sub">Acceso individual protegido por ficha (Correo + Contraseña/PIN)</p>
 
-      <div class="match-box" style="color: var(--text);">
+      <!-- Frontal público previo a la sesión: logotipo Adecco integrado -->
+      <div id="adeccoFrontHero" class="adecco-hero-box">
+        <svg class="adecco-brand-svg" viewBox="0 0 280 76" role="img" aria-label="Adecco">
+          <path
+            fill="#e30638"
+            d="M34.2 14.5c1.3-3.2 3.1-4.8 5.6-4.8 2.5 0 4.3 1.6 5.6 4.8L63.5 55h-8.9l-4.2-10.7H29.1L24.9 55H16l18.2-40.5zm13.4 22.8L39.8 17l-7.8 20.3h15.6z"
+          />
+          <path
+            fill="#e30638"
+            d="M7 46.8h54.8v5.2H7z"
+          />
+          <path
+            fill="#e30638"
+            d="M14.5 39.5h5.2v21.8h-5.2z"
+          />
+          <text
+            x="69"
+            y="53"
+            fill="#e30638"
+            font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif"
+            font-size="42"
+            font-weight="800"
+            letter-spacing="-1.2"
+          >decco</text>
+        </svg>
+        <div class="adecco-hero-caption">Operativa de personal · Estadio Ramón Sánchez-Pizjuán</div>
+        <span class="adecco-hero-pill">Portal de disponibilidad y convocatorias</span>
+      </div>
+
+      <!-- Bloque de partido activo (visible al iniciar sesión) -->
+      <div id="activeMatchPanel" class="match-box hidden" style="color: var(--text);">
         <div class="match-title">
           <span id="matchTitleText">Sevilla FC - Málaga CF</span>
           <span id="matchCodeBadge" class="pill-mini">LFP27.15</span>
@@ -1872,8 +1944,8 @@
     }
 
     const ALL_DAY_SLOTS = buildQuarterHourSlots("00:00", "23:45");
-    const TIME_SLOTS = ALL_DAY_SLOTS;
-    const VIP_KITCHEN_TIME_SLOTS = ALL_DAY_SLOTS;
+    const TIME_SLOTS = buildQuarterHourSlots("15:00", "23:45");
+    const VIP_KITCHEN_TIME_SLOTS = buildQuarterHourSlots("07:00", "23:45");
 
     const STAFF = [
       { id: null, ficha: "160", nombre: "Abril Jiménez Rubio", zona: "Preferencia", rol: "camarero", email: "abril.jimenez@prueba.local" },
@@ -1953,6 +2025,14 @@
         await resolveAndOpenUserByEmail(session.user.email);
       }
     });
+
+    function syncFrontHeroVisibility() {
+      const hero = document.getElementById("adeccoFrontHero");
+      const matchPanel = document.getElementById("activeMatchPanel");
+      const isLoggedIn = Boolean(state.currentUser);
+      if (hero) hero.classList.toggle("hidden", isLoggedIn);
+      if (matchPanel) matchPanel.classList.toggle("hidden", !isLoggedIn);
+    }
 
     function isZoneManagerRole(rol) {
       const r = String(rol || "").trim().toLowerCase();
@@ -2149,6 +2229,7 @@
       renderMatchDoors();
       renderMatchSelectorChips();
       populateSinceHourSelect();
+      syncFrontHeroVisibility();
     }
 
     async function selectMatchByCode(codigo) {
@@ -2295,7 +2376,7 @@
 
     function applyMatchHeaderTexts() {
       const m = state.activeMatch || DEFAULT_MATCHES[0];
-      document.title = `Disponibilidad Sevilla FC · ${m.partido}`;
+      document.title = state.currentUser ? `Disponibilidad Sevilla FC · ${m.partido}` : "Adecco · Disponibilidad y Convocatorias";
       document.getElementById("matchTitleText").textContent = m.partido;
       document.getElementById("matchCodeBadge").textContent = m.codigo;
       document.getElementById("matchDateLabel").textContent = `${formatDisplayDate(m)} · ${m.horaInicio}`;
@@ -2347,6 +2428,7 @@
       populateScheduleSelects();
       populateAdminScheduleSelects();
       resetAdminMatchForm();
+      syncFrontHeroVisibility();
 
       document.getElementById("loginPassword").addEventListener("keydown", (e) => {
         if (e.key === "Enter") loginWithPassword();
@@ -2594,6 +2676,8 @@
 
     async function openAppForUser(user) {
       state.currentUser = user;
+      syncFrontHeroVisibility();
+      applyMatchHeaderTexts();
       document.getElementById("loginCard").classList.add("hidden");
       document.getElementById("mainApp").classList.remove("hidden");
 
@@ -3820,6 +3904,8 @@
       state.zoneSubView = "montar";
       state.adminSubView = "partidos";
       syncSignSheetChrome();
+      syncFrontHeroVisibility();
+      applyMatchHeaderTexts();
       document.getElementById("appShell").classList.remove("wide-mode");
       document.getElementById("loginPassword").value = "";
       document.getElementById("loginMsg").className = "status-banner";
@@ -4175,7 +4261,10 @@
 
     function getVipTimeSlotsForPost(barra) {
       if (isVipKitchenPost(barra)) return VIP_KITCHEN_TIME_SLOTS;
-      return ALL_DAY_SLOTS;
+      const baseSet = new Set([...TIME_SLOTS, ...buildQuarterHourSlots("15:00", "23:45")]);
+      const extraLate = ["00:00", "00:15", "00:30", "00:45", "01:00"];
+      extraLate.forEach((t) => baseSet.add(t));
+      return Array.from(baseSet).sort((a, b) => toMinutesFromHHMM(a) - toMinutesFromHHMM(b));
     }
 
     function getShiftIntervalMinutes(startHHMM, endHHMM) {
