@@ -1872,8 +1872,8 @@
     }
 
     const ALL_DAY_SLOTS = buildQuarterHourSlots("00:00", "23:45");
-    const TIME_SLOTS = buildQuarterHourSlots("15:00", "23:45");
-    const VIP_KITCHEN_TIME_SLOTS = buildQuarterHourSlots("07:00", "23:45");
+    const TIME_SLOTS = ALL_DAY_SLOTS;
+    const VIP_KITCHEN_TIME_SLOTS = ALL_DAY_SLOTS;
 
     const STAFF = [
       { id: null, ficha: "160", nombre: "Abril Jiménez Rubio", zona: "Preferencia", rol: "camarero", email: "abril.jimenez@prueba.local" },
@@ -4175,10 +4175,7 @@
 
     function getVipTimeSlotsForPost(barra) {
       if (isVipKitchenPost(barra)) return VIP_KITCHEN_TIME_SLOTS;
-      const baseSet = new Set([...TIME_SLOTS, ...buildQuarterHourSlots("15:00", "23:45")]);
-      const extraLate = ["00:00", "00:15", "00:30", "00:45", "01:00"];
-      extraLate.forEach((t) => baseSet.add(t));
-      return Array.from(baseSet).sort((a, b) => toMinutesFromHHMM(a) - toMinutesFromHHMM(b));
+      return ALL_DAY_SLOTS;
     }
 
     function getShiftIntervalMinutes(startHHMM, endHHMM) {
