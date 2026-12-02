@@ -4103,7 +4103,7 @@
     }
 
     function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
-      const takenInSamePost = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
+      const takenInSamePost = getAssignedEmployeeIdsInPost(excludeBarra, excludeSlotIndex);
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
       const poolMap = new Map();
 
@@ -4140,6 +4140,17 @@
 
     function getAvailableEmployees() {
       return Object.values(state.availabilities).filter((item) => item.disponible);
+    }
+
+    function getAssignedEmployeeIdsInPost(barra, excludeSlotIndex = -1) {
+      const assigned = new Set();
+      const cfg = state.postConfigs[barra];
+      if (!cfg) return assigned;
+      (cfg.slots || []).forEach((sl, idx) => {
+        if (idx === excludeSlotIndex) return;
+        if (sl.empleadoId) assigned.add(String(sl.empleadoId));
+      });
+      return assigned;
     }
 
     function getAssignedEmployeeIds(excludeBarra = null, excludeSlotIndex = -1) {
@@ -4549,12 +4560,25 @@
               }
             }
           } else {
-            const takenInSamePost = getAssignedEmployeeIds(post.barra, sIdx);
-            candidatePool = disponibles.filter((d) => {
-              const empIdStr = String(d.empleadoId);
-              if (empIdStr === String(sl.empleadoId)) return true;
-              return !takenInSamePost.has(empIdStr);
-            });
+            const takenInSamePost = getAssignedEmployeeIdsInPost(post.barra, sIdx);
+            candidatePool = disponibles
+              .filter((d) => {
+                const empIdStr = String(d.empleadoId);
+                if (empIdStr === String(sl.empleadoId)) return true;
+                return !takenInSamePost.has(empIdStr);
+              })
+              .map((d) => {
+                const empIdStr = String(d.empleadoId);
+                const otherAssigns = (state.assignmentsByEmpId[empIdStr] || [])
+                  .filter((a) => String(a.barraAsignada).trim().toLowerCase() !== post.barra.trim().toLowerCase());
+                const otherTag = otherAssigns.length
+                  ? ` · En ${otherAssigns.map((a) => `${a.zona} (${a.horaEntrada}-${a.horaSalida})`).join(", ")}`
+                  : "";
+                return {
+                  ...d,
+                  displayMargen: `${d.margen || "Disponible"}${otherTag}`
+                };
+              });
           }
 
           const roleDisplay = getRoleDisplayName(normalizeRoleKey(sl.rol), isVip);
@@ -4568,7 +4592,8 @@
             ...candidatePool.map((d) => {
               const selected = String(sl.empleadoId) === String(d.empleadoId) ? "selected" : "";
               const extraZoneInfo = isVip && d.zona ? ` · ${d.zona}` : "";
-              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${extraZoneInfo} · ${d.margen})</option>`;
+              const margenLabel = d.displayMargen || d.margen;
+              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${extraZoneInfo} · ${margenLabel})</option>`;
             })
           ].join("");
 
