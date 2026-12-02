@@ -66,6 +66,16 @@
       padding: 18px;
     }
 
+    .header-sfc.pre-login {
+      padding: 16px;
+    }
+
+    .header-sfc.pre-login .top-row,
+    .header-sfc.pre-login > h1,
+    .header-sfc.pre-login > .sub {
+      display: none;
+    }
+
     .header-sfc .match-box {
       margin-top: 12px;
     }
@@ -134,24 +144,49 @@
     }
 
     .adecco-hero-box {
-      margin-top: 14px;
       background: #ffffff;
       border: 1px solid rgba(255, 255, 255, 0.35);
       border-radius: 14px;
-      padding: 18px 16px;
+      padding: 20px 16px;
       color: var(--text);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 8px;
+      gap: 10px;
     }
 
-    .adecco-brand-svg {
-      width: 172px;
-      height: auto;
-      display: block;
+    .adecco-logo {
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      color: var(--adecco);
+      font-family: "Trebuchet MS", "Segoe UI Rounded", "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif;
+      font-size: 44px;
+      font-weight: 800;
+      letter-spacing: -1.8px;
+      line-height: 1;
+      user-select: none;
+    }
+
+    .adecco-a-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      width: 34px;
+      margin-right: 1px;
+    }
+
+    .adecco-a-bar {
+      position: absolute;
+      left: -8px;
+      bottom: 10px;
+      width: 44px;
+      height: 5.5px;
+      border-radius: 999px;
+      background: var(--adecco);
     }
 
     .adecco-hero-caption {
@@ -1162,7 +1197,7 @@
 </head>
 <body>
   <div id="appShell" class="app-shell">
-    <div id="matchHeaderCard" class="card header-sfc">
+    <div id="matchHeaderCard" class="card header-sfc pre-login">
       <div class="top-row">
         <span class="badge">Sevilla FC · Hostelería</span>
         <span id="confirmBadge" class="badge badge-estimado">Horario pendiente</span>
@@ -1170,31 +1205,13 @@
       <h1>Disponibilidad de Partido</h1>
       <p class="sub">Acceso individual protegido por ficha (Correo + Contraseña/PIN)</p>
 
-      <!-- Frontal público previo a la sesión: logotipo Adecco integrado -->
+      <!-- Frontal público previo a la sesión: logotipo Adecco limpio -->
       <div id="adeccoFrontHero" class="adecco-hero-box">
-        <svg class="adecco-brand-svg" viewBox="0 0 280 76" role="img" aria-label="Adecco">
-          <path
-            fill="#e30638"
-            d="M34.2 14.5c1.3-3.2 3.1-4.8 5.6-4.8 2.5 0 4.3 1.6 5.6 4.8L63.5 55h-8.9l-4.2-10.7H29.1L24.9 55H16l18.2-40.5zm13.4 22.8L39.8 17l-7.8 20.3h15.6z"
-          />
-          <path
-            fill="#e30638"
-            d="M7 46.8h54.8v5.2H7z"
-          />
-          <path
-            fill="#e30638"
-            d="M14.5 39.5h5.2v21.8h-5.2z"
-          />
-          <text
-            x="69"
-            y="53"
-            fill="#e30638"
-            font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif"
-            font-size="42"
-            font-weight="800"
-            letter-spacing="-1.2"
-          >decco</text>
-        </svg>
+        <div class="adecco-logo" aria-label="Adecco">
+          <span class="adecco-a-wrap">
+            <span class="adecco-a-bar" aria-hidden="true"></span>A
+          </span>decco
+        </div>
         <div class="adecco-hero-caption">Operativa de personal · Estadio Ramón Sánchez-Pizjuán</div>
         <span class="adecco-hero-pill">Portal de disponibilidad y convocatorias</span>
       </div>
@@ -2027,9 +2044,11 @@
     });
 
     function syncFrontHeroVisibility() {
+      const headerCard = document.getElementById("matchHeaderCard");
       const hero = document.getElementById("adeccoFrontHero");
       const matchPanel = document.getElementById("activeMatchPanel");
       const isLoggedIn = Boolean(state.currentUser);
+      if (headerCard) headerCard.classList.toggle("pre-login", !isLoggedIn);
       if (hero) hero.classList.toggle("hidden", isLoggedIn);
       if (matchPanel) matchPanel.classList.toggle("hidden", !isLoggedIn);
     }
@@ -4306,10 +4325,6 @@
       return null;
     }
 
-    function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM, excludeBarra = null) {
-      return getAnyConvocatoriaOverlap(empleadoId, vipStartHHMM, vipEndHHMM, excludeBarra);
-    }
-
     function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
       const takenInSamePost = getAssignedEmployeeIdsInPost(excludeBarra, excludeSlotIndex);
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
@@ -4357,17 +4372,6 @@
       (cfg.slots || []).forEach((sl, idx) => {
         if (idx === excludeSlotIndex) return;
         if (sl.empleadoId) assigned.add(String(sl.empleadoId));
-      });
-      return assigned;
-    }
-
-    function getAssignedEmployeeIds(excludeBarra = null, excludeSlotIndex = -1) {
-      const assigned = new Set();
-      Object.entries(state.postConfigs).forEach(([barra, cfg]) => {
-        (cfg.slots || []).forEach((sl, idx) => {
-          if (barra === excludeBarra && idx === excludeSlotIndex) return;
-          if (sl.empleadoId) assigned.add(String(sl.empleadoId));
-        });
       });
       return assigned;
     }
