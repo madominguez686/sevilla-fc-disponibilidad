@@ -3329,28 +3329,34 @@
           localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
         }
 
-        const mine = user.id
-          ? matchRows.find((r) => String(r.empleado_id) === String(user.id))
-          : null;
+        const userRows = user.id
+          ? matchRows.filter((r) => String(r.empleado_id) === String(user.id))
+          : [];
 
-        if (mine) {
-          const disp = Boolean(mine.disponible);
-          const parsed = parseAvailabilityFromStored(mine.margen_horas, disp);
+        const availRow = userRows.find((r) => !r.barra_asignada) || userRows[0] || null;
+        const assignedRow = userRows.find((r) => Boolean(r.disponible) && Boolean(r.barra_asignada)) || null;
+
+        if (availRow || assignedRow) {
+          const baseRow = availRow || assignedRow;
+          const disp = Boolean(baseRow.disponible);
+          const parsed = parseAvailabilityFromStored(baseRow.margen_horas, disp);
           state.availabilities[String(user.id)] = {
-            convocatoriaId: mine.id,
+            convocatoriaId: availRow ? availRow.id : null,
             empleadoId: String(user.id),
             ficha: user.ficha,
             nombre: user.nombre,
             zona: user.zona,
             disponible: disp,
             margen: parsed.label,
-            barraAsignada: mine.barra_asignada || "",
-            horaEntrada: normalizeHHMM(mine.hora_entrada, "19:30"),
-            horaSalidaCustom: mine.hora_salida ? normalizeHHMM(mine.hora_salida, "") : "",
-            puestoRol: normalizeRoleKey(mine.puesto_rol || user.rol),
-            horasExtra: sanitizeExtraHours(mine.horas_extra),
-            bajaTrasConvocatoria: Boolean(mine.baja_tras_convocatoria),
-            puestoBaja: mine.puesto_baja || ""
+            barraAsignada: assignedRow?.barra_asignada || "",
+            horaEntrada: normalizeHHMM(assignedRow?.hora_entrada || baseRow.hora_entrada, "19:30"),
+            horaSalidaCustom: (assignedRow?.hora_salida || baseRow.hora_salida)
+              ? normalizeHHMM(assignedRow?.hora_salida || baseRow.hora_salida, "")
+              : "",
+            puestoRol: normalizeRoleKey(assignedRow?.puesto_rol || baseRow.puesto_rol || user.rol),
+            horasExtra: sanitizeExtraHours(assignedRow?.horas_extra ?? baseRow.horas_extra),
+            bajaTrasConvocatoria: Boolean(baseRow.baja_tras_convocatoria),
+            puestoBaja: baseRow.puesto_baja || ""
           };
         }
       }
@@ -3419,19 +3425,20 @@
         const puestoBajaDb = row.puesto_baja || "";
         const horasExtraDb = sanitizeExtraHours(row.horas_extra);
 
+        const prevRec = merged[empIdStr];
         const record = {
-          convocatoriaId: row.id,
+          convocatoriaId: !barraAsignada ? row.id : (prevRec?.convocatoriaId ?? row.id),
           empleadoId: empIdStr,
           ficha,
           nombre,
           zona,
           disponible,
           margen: parsed.label,
-          barraAsignada,
-          horaEntrada: horaClean,
-          horaSalidaCustom: horaSalidaClean,
-          puestoRol: rolNormalizado,
-          horasExtra: horasExtraDb,
+          barraAsignada: barraAsignada || prevRec?.barraAsignada || "",
+          horaEntrada: barraAsignada ? horaClean : (prevRec?.horaEntrada || horaClean),
+          horaSalidaCustom: barraAsignada ? horaSalidaClean : (prevRec?.horaSalidaCustom || horaSalidaClean),
+          puestoRol: barraAsignada ? rolNormalizado : (prevRec?.puestoRol || rolNormalizado),
+          horasExtra: barraAsignada ? horasExtraDb : (prevRec?.horasExtra ?? horasExtraDb),
           bajaTrasConvocatoria: bajaDb,
           puestoBaja: puestoBajaDb
         };
@@ -3896,6 +3903,7 @@
 
       const payload = {
         ...(prev || {}),
+        convocatoriaId: prev?.convocatoriaId || null,
         empleadoId: user.id ? String(user.id) : "",
         ficha: user.ficha,
         nombre: user.nombre,
@@ -3911,29 +3919,61 @@
         state.availabilities[String(user.id)] = payload;
       }
 
-      const dbRow = {
+      const cleanDbRow = {
         partido_id: matchCode,
         disponible: payload.disponible,
         margen_horas: payload.margen
       };
-      if (turningUnavailable) {
-        dbRow.barra_asignada = null;
-        dbRow.baja_tras_convocatoria = marcarBajaDb;
-        dbRow.puesto_baja = puestoLiberado || null;
-      } else {
-        dbRow.baja_tras_convocatoria = false;
-        dbRow.puesto_baja = null;
-      }
       if (user.id) {
-        dbRow.empleado_id = user.id;
+        cleanDbRow.empleado_id = user.id;
+      }
+      if (turningUnavailable) {
+        cleanDbRow.baja_tras_convocatoria = marcarBajaDb;
+        cleanDbRow.puesto_baja = puestoLiberado || null;
+      } else {
+        cleanDbRow.baja_tras_convocatoria = false;
+        cleanDbRow.puesto_baja = null;
       }
 
-      const { error } = await sbClient
-        .from("convocatorias")
-        .upsert(dbRow, { onConflict: "partido_id,empleado_id" });
+      let saveError = null;
 
-      if (error) {
-        showBanner("empMsg", `Error al guardar en Supabase: ${error.message}`, "err");
+      if (payload.convocatoriaId) {
+        const { error } = await sbClient
+          .from("convocatorias")
+          .update(cleanDbRow)
+          .eq("id", payload.convocatoriaId);
+        saveError = error;
+      } else if (user.id) {
+        const { data: inserted, error: insErr } = await sbClient
+          .from("convocatorias")
+          .insert(cleanDbRow)
+          .select("id")
+          .single();
+
+        saveError = insErr;
+
+        if (!insErr && inserted?.id) {
+          payload.convocatoriaId = inserted.id;
+          state.availabilities[String(user.id)] = payload;
+        }
+      }
+
+      if (!saveError && turningUnavailable && user.id) {
+        await sbClient
+          .from("convocatorias")
+          .update({
+            disponible: false,
+            barra_asignada: null,
+            baja_tras_convocatoria: marcarBajaDb,
+            puesto_baja: puestoLiberado || null
+          })
+          .eq("partido_id", matchCode)
+          .eq("empleado_id", user.id)
+          .not("barra_asignada", "is", null);
+      }
+
+      if (saveError) {
+        showBanner("empMsg", `Error al guardar en Supabase: ${saveError.message}`, "err");
         return;
       }
 
@@ -3972,8 +4012,6 @@
       return startA < endB && endA > startB;
     }
 
-    // Devuelve el conflicto si la persona está convocada en otra zona/barra con solapamiento horario.
-    // Se da prioridad a las zonas de barras / otras zonas: el aviso se muestra en Zonas VIP.
     function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM) {
       if (!empleadoId) return null;
       const empIdStr = String(empleadoId);
@@ -4298,7 +4336,7 @@
         updatePayload.hora_salida = horaSalidaLimpia;
       }
 
-      const targetRowId = slot.convocatoriaId || empRecord.convocatoriaId || null;
+      const targetRowId = slot.convocatoriaId || (!empRecord.barraAsignada ? empRecord.convocatoriaId : null);
       let savedRow = null;
       let error = null;
 
@@ -4342,7 +4380,9 @@
       slot.convocatoriaId = persistedId;
       slot.huecoLibre = false;
 
-      empRecord.convocatoriaId = persistedId;
+      if (!empRecord.barraAsignada) {
+        empRecord.convocatoriaId = persistedId;
+      }
       empRecord.disponible = true;
       empRecord.barraAsignada = barra;
       empRecord.horaEntrada = horaLimpia;
