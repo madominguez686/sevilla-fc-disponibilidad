@@ -415,15 +415,31 @@
       gap: 8px;
     }
 
+    .conv-multi-card {
+      background: #fff;
+      border: 1px solid #a7f3d0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-top: 8px;
+    }
+
+    .conv-multi-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
     .conv-details-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 8px;
-      margin-top: 8px;
+      margin-top: 6px;
     }
 
     .conv-detail-item {
-      background: #fff;
+      background: #f9fafb;
       border: 1px solid #d1fae5;
       border-radius: 10px;
       padding: 8px 10px;
@@ -693,6 +709,36 @@
     }
 
     .mini-toggle-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .slot-actions-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .clear-slot-btn {
+      padding: 9px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      background: #fff;
+      color: #374151;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .clear-slot-btn:hover {
+      background: #f9fafb;
+      border-color: #9ca3af;
+      color: #111827;
+    }
+
+    .clear-slot-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
     }
@@ -1788,6 +1834,9 @@
     function getEffectiveExitHour(row, fallbackExitHHMM) {
       if (row && (isVipPostName(row.barraAsignada) || isVipZoneName(row.zona)) && row.horaSalidaCustom) {
         return normalizeHHMM(row.horaSalidaCustom, fallbackExitHHMM);
+      }
+      if (row && row.horaSalida) {
+        return normalizeHHMM(row.horaSalida, fallbackExitHHMM);
       }
       return fallbackExitHHMM;
     }
@@ -3355,11 +3404,35 @@
           : [];
 
         const availRow = userRows.find((r) => !r.barra_asignada) || userRows[0] || null;
-        const assignedRow = userRows.find((r) => Boolean(r.disponible) && Boolean(r.barra_asignada)) || null;
+        const assignedRows = userRows.filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada));
+        const assignedRow = assignedRows[0] || null;
+
+        if (user.id && assignedRows.length) {
+          state.assignmentsByEmpId[String(user.id)] = assignedRows.map((r) => {
+            const postZone = getPostZoneName(r.barra_asignada) || user.zona;
+            const horaEntradaClean = normalizeHHMM(r.hora_entrada, "19:30");
+            const horaSalidaClean = r.hora_salida
+              ? normalizeHHMM(r.hora_salida, state.schedule.end)
+              : state.schedule.end;
+            return {
+              convocatoriaId: r.id,
+              empleadoId: String(user.id),
+              ficha: user.ficha,
+              nombre: user.nombre,
+              zona: postZone,
+              empleadoZonaBase: user.zona,
+              barraAsignada: r.barra_asignada,
+              horaEntrada: horaEntradaClean,
+              horaSalida: horaSalidaClean,
+              puestoRol: normalizeRoleKey(r.puesto_rol || user.rol),
+              horasExtra: sanitizeExtraHours(r.horas_extra)
+            };
+          });
+        }
 
         if (availRow || assignedRow) {
           const baseRow = availRow || assignedRow;
-          const disp = Boolean(baseRow.disponible);
+          const disp = Boolean(baseRow.disponible) || assignedRows.length > 0;
           const parsed = parseAvailabilityFromStored(baseRow.margen_horas, disp);
           state.availabilities[String(user.id)] = {
             convocatoriaId: availRow ? availRow.id : null,
@@ -3777,12 +3850,60 @@
       }
 
       const mine = user.id ? state.availabilities[String(user.id)] : null;
+      const empAssignments = user.id ? (state.assignmentsByEmpId[String(user.id)] || []) : [];
+
       box.className = "conv-box published";
       titleEl.textContent = "Convocatoria publicada";
       badgeEl.className = "pill-mini pill-ok";
       badgeEl.textContent = "Visible";
 
-      if (mine && mine.disponible && mine.barraAsignada) {
+      if (empAssignments.length > 0) {
+        const headerSummary = empAssignments.length > 1
+          ? `Has sido convocado para <strong>${empAssignments.length} puestos</strong> en este partido:`
+          : `Has sido convocado para este partido:`;
+
+        const cardsHtml = empAssignments.map((asg, idx) => {
+          const horaEntrada = normalizeHHMM(asg.horaEntrada, "—");
+          const horaSalida = getEffectiveExitHour(asg, state.schedule.end);
+          const baseHoras = computeShiftHours(horaEntrada, horaSalida);
+          const extraHoras = sanitizeExtraHours(asg.horasExtra);
+          const totalHoras = baseHoras + extraHoras;
+          const postZone = asg.zona || getPostZoneName(asg.barraAsignada) || user.zona;
+          const rolTexto = getRoleDisplayName(normalizeRoleKey(asg.puestoRol), isVipZoneName(postZone));
+
+          return `
+            <div class="conv-multi-card">
+              <div class="conv-multi-header">
+                <strong style="font-size:13px;">Puesto ${idx + 1} · ${postZone}</strong>
+                <span class="pill-mini pill-ok">${horaEntrada} - ${horaSalida}</span>
+              </div>
+              <div class="conv-details-grid">
+                <div class="conv-detail-item">
+                  <span>Ubicación / Puesto</span>
+                  <strong>${asg.barraAsignada}</strong>
+                </div>
+                <div class="conv-detail-item">
+                  <span>Rol</span>
+                  <strong>${rolTexto}</strong>
+                </div>
+                <div class="conv-detail-item">
+                  <span>Hora de entrada</span>
+                  <strong>${horaEntrada}</strong>
+                </div>
+                <div class="conv-detail-item">
+                  <span>Hora salida / Total</span>
+                  <strong>${horaSalida} · ${formatHours(totalHoras)}${extraHoras > 0 ? ` (+${formatHours(extraHoras)} extras)` : ""}</strong>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        bodyEl.innerHTML = `
+          <div style="font-weight: 700; color: #065f46; margin-bottom: 4px;">${headerSummary}</div>
+          ${cardsHtml}
+        `;
+      } else if (mine && mine.disponible && mine.barraAsignada) {
         const horaEntrada = normalizeHHMM(mine.horaEntrada, "—");
         const horaSalida = getEffectiveExitHour(mine, state.schedule.end);
         const baseHoras = computeShiftHours(horaEntrada, horaSalida);
@@ -4028,6 +4149,7 @@
           .eq("partido_id", matchCode)
           .eq("empleado_id", user.id)
           .not("barra_asignada", "is", null);
+        state.assignmentsByEmpId[String(user.id)] = [];
       }
 
       if (saveError) {
@@ -4341,6 +4463,81 @@
       renderPostsAssembly();
     }
 
+    async function clearPostSlot(barra, slotIndex) {
+      if (isActiveMatchLocked()) {
+        showBanner("encMsg", "Este partido está bloqueado: no se permiten cambios.", "warn");
+        return;
+      }
+      const matchCode = getMatchCode();
+      const cfg = ensurePostConfig(barra);
+      const slot = cfg.slots[slotIndex];
+      if (!slot) return;
+
+      const prevEmpId = slot.empleadoId ? String(slot.empleadoId) : "";
+      const isVip = isVipZoneName(state.currentUser?.zona);
+      const isVipKitchen = isVipKitchenPost(barra);
+
+      const clearPayload = {
+        barra_asignada: null,
+        hora_entrada: null,
+        puesto_rol: null,
+        baja_tras_convocatoria: false,
+        puesto_baja: null
+      };
+      if (isVip) {
+        clearPayload.hora_salida = null;
+      }
+
+      if (slot.convocatoriaId) {
+        const { error } = await sbClient
+          .from("convocatorias")
+          .update(clearPayload)
+          .eq("id", slot.convocatoriaId);
+
+        if (error) {
+          showBanner("encMsg", `Error al limpiar la línea en ${barra}: ${error.message}`, "err");
+          return;
+        }
+      } else if (prevEmpId) {
+        await sbClient
+          .from("convocatorias")
+          .update(clearPayload)
+          .eq("partido_id", matchCode)
+          .eq("empleado_id", prevEmpId)
+          .eq("barra_asignada", barra);
+      }
+
+      slot.empleadoId = "";
+      slot.convocatoriaId = null;
+      slot.huecoLibre = false;
+      slot.hora = isVipKitchen ? "16:00" : (slot.rol === "encargado" ? "19:30" : "20:00");
+      slot.horaSalida = state.schedule.end || "22:45";
+
+      if (prevEmpId) {
+        const remaining = (state.assignmentsByEmpId[prevEmpId] || []).filter(
+          (a) => String(a.barraAsignada).trim().toLowerCase() !== barra.trim().toLowerCase()
+        );
+        state.assignmentsByEmpId[prevEmpId] = remaining;
+
+        const empRec = state.availabilities[prevEmpId];
+        if (empRec && String(empRec.barraAsignada).trim().toLowerCase() === barra.trim().toLowerCase()) {
+          if (remaining.length > 0) {
+            empRec.barraAsignada = remaining[0].barraAsignada;
+            empRec.horaEntrada = remaining[0].horaEntrada;
+            empRec.horaSalidaCustom = remaining[0].horaSalida;
+            empRec.puestoRol = remaining[0].puestoRol;
+          } else {
+            empRec.barraAsignada = "";
+            empRec.horaSalidaCustom = "";
+          }
+        }
+      }
+
+      renderPostsAssembly();
+      renderRespondedTable();
+      showBanner("encMsg", `Línea limpiada en ${barra}.`, "ok");
+    }
+
     async function savePostSlot(barra, slotIndex) {
       if (isActiveMatchLocked()) {
         showBanner("encMsg", "Este partido está bloqueado: no se permiten cambios.", "warn");
@@ -4635,7 +4832,10 @@
                   ${exitHourOptions}
                 </select>
               ` : ""}
-              <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
+              <div class="slot-actions-wrap">
+                <button class="clear-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="clearPostSlot('${post.barra}', ${sIdx})">Limpiar línea</button>
+                <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
+              </div>
               ${conflict ? `
                 <div style="grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px;">
                   Aviso: esta persona ya está convocada en <strong>${conflict.zona}</strong> (${conflict.barra}) de <strong>${conflict.horaEntrada}</strong> a <strong>${conflict.horaSalida}</strong> y se pisan los horarios. Coordínalo con el otro encargado de zona.
