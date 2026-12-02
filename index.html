@@ -715,54 +715,6 @@
       cursor: not-allowed;
     }
 
-    .clear-slot-btn {
-      padding: 8px 10px;
-      border: 1px solid #fca5a5;
-      border-radius: 10px;
-      background: #fef2f2;
-      color: #991b1b;
-      font-size: 11px;
-      font-weight: 800;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .clear-slot-btn:hover {
-      background: #fee2e2;
-      border-color: #f87171;
-    }
-
-    .clear-slot-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    .slot-actions-wrap {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .context-notice {
-      grid-column: 1 / -1;
-      font-size: 11px;
-      font-weight: 700;
-      border-radius: 8px;
-      padding: 6px 10px;
-    }
-
-    .context-notice.compatible {
-      color: #1e3a8a;
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-    }
-
-    .context-notice.warning {
-      color: #92400e;
-      background: #fef3c7;
-      border: 1px solid #fcd34d;
-    }
-
     .status-banner {
       margin-top: 12px;
       padding: 10px 12px;
@@ -3513,6 +3465,7 @@
             configs[barraAsignada].camCount += 1;
           }
           configs[barraAsignada].slots.push({
+            convocatoriaId: row.id,
             rol: isEncSlot ? "encargado" : (isAzaSlot ? "azafata" : "camarero"),
             empleadoId: empIdStr,
             hora: horaClean,
@@ -3543,6 +3496,7 @@
             configs[al.barra].camCount += 1;
           }
           configs[al.barra].slots.push({
+            convocatoriaId: null,
             rol: slotRol,
             empleadoId: "",
             hora: normalizeHHMM(al.hora, "19:30"),
@@ -4018,103 +3972,8 @@
       return startA < endB && endA > startB;
     }
 
-    function getAssignedShiftForEmployee(empleadoId, excludeBarra = null, excludeSlotIndex = -1) {
-      if (!empleadoId) return null;
-      const empIdStr = String(empleadoId);
-
-      // Primero buscamos en los slots configurados actualmente en memoria para tener el tramo más reciente
-      for (const [barra, cfg] of Object.entries(state.postConfigs || {})) {
-        for (let idx = 0; idx < (cfg.slots || []).length; idx++) {
-          if (barra === excludeBarra && idx === excludeSlotIndex) continue;
-          const sl = cfg.slots[idx];
-          if (sl && String(sl.empleadoId) === empIdStr) {
-            const hStart = normalizeHHMM(sl.hora, isVipKitchenPost(barra) ? "16:00" : "19:30");
-            const hEnd = normalizeHHMM(sl.horaSalida || state.schedule.end, state.schedule.end || "22:45");
-            return {
-              barra,
-              zona: isVipPostName(barra) ? "Zonas VIP" : "",
-              rol: sl.rol || "camarero",
-              horaEntrada: hStart,
-              horaSalida: hEnd
-            };
-          }
-        }
-      }
-
-      // Respaldo desde state.availabilities si existe barraAsignada
-      const rec = state.availabilities[empIdStr];
-      if (rec && rec.disponible && rec.barraAsignada && rec.barraAsignada !== excludeBarra) {
-        const hStart = normalizeHHMM(rec.horaEntrada, "19:30");
-        const hEnd = normalizeHHMM(rec.horaSalidaCustom || state.schedule.end, state.schedule.end || "22:45");
-        return {
-          barra: rec.barraAsignada,
-          zona: rec.zona || "",
-          rol: rec.puestoRol || "camarero",
-          horaEntrada: hStart,
-          horaSalida: hEnd
-        };
-      }
-
-      return null;
-    }
-
-    function evaluateCandidateAssignment(params) {
-      const {
-        empleadoId,
-        targetBarra,
-        targetStartHHMM,
-        targetEndHHMM,
-        excludeBarra = null,
-        excludeSlotIndex = -1
-      } = params;
-
-      const assignedShift = getAssignedShiftForEmployee(empleadoId, excludeBarra, excludeSlotIndex);
-      if (!assignedShift) {
-        return {
-          hasOtherAssignment: false,
-          overlaps: false,
-          assignedShift: null,
-          badgeText: "",
-          noticeText: "",
-          noticeType: "compatible"
-        };
-      }
-
-      const targetInterval = getShiftIntervalMinutes(targetStartHHMM, targetEndHHMM);
-      const otherInterval = getShiftIntervalMinutes(assignedShift.horaEntrada, assignedShift.horaSalida);
-      const overlaps = doIntervalsOverlap(
-        targetInterval.start,
-        targetInterval.end,
-        otherInterval.start,
-        otherInterval.end
-      );
-
-      const zonaTxt = assignedShift.zona && !isVipPostName(assignedShift.barra)
-        ? ` · ${assignedShift.zona}`
-        : "";
-      const tramoTxt = `${assignedShift.horaEntrada} - ${assignedShift.horaSalida}`;
-
-      if (overlaps) {
-        return {
-          hasOtherAssignment: true,
-          overlaps: true,
-          assignedShift,
-          badgeText: `[Solapa: ${assignedShift.barra} ${tramoTxt}]`,
-          noticeText: `Solapamiento horario: ya está asignado/a en ${assignedShift.barra}${zonaTxt} (${tramoTxt}) y coincide con este tramo (${targetStartHHMM} - ${targetEndHHMM}).`,
-          noticeType: "warning"
-        };
-      }
-
-      return {
-        hasOtherAssignment: true,
-        overlaps: false,
-        assignedShift,
-        badgeText: `[También en ${assignedShift.barra} ${tramoTxt} · Sin solape]`,
-        noticeText: `Aviso contextual: ya tiene asignado el puesto "${assignedShift.barra}"${zonaTxt} (${tramoTxt}). Horario compatible con este puesto (${targetStartHHMM} - ${targetEndHHMM}) sin solapamiento.`,
-        noticeType: "compatible"
-      };
-    }
-
+    // Devuelve el conflicto si la persona está convocada en otra zona/barra con solapamiento horario.
+    // Se da prioridad a las zonas de barras / otras zonas: el aviso se muestra en Zonas VIP.
     function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM) {
       if (!empleadoId) return null;
       const empIdStr = String(empleadoId);
@@ -4146,7 +4005,8 @@
       return conflicts.length ? conflicts[0] : null;
     }
 
-    function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1, targetStartHHMM = "19:30", targetEndHHMM = "22:45") {
+    function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
+      const takenInVip = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
       const poolMap = new Map();
 
@@ -4154,18 +4014,10 @@
         if (!avail || !avail.empleadoId) return;
         if (!avail.disponible) return;
         const empIdStr = String(avail.empleadoId);
+        if (takenInVip.has(empIdStr)) return;
 
         const emp = empById.get(empIdStr);
         if (emp && (isAdminRole(emp.rol) || isZoneManagerRole(emp.rol))) return;
-
-        const evalRes = evaluateCandidateAssignment({
-          empleadoId: empIdStr,
-          targetBarra: excludeBarra,
-          targetStartHHMM,
-          targetEndHHMM,
-          excludeBarra,
-          excludeSlotIndex
-        });
 
         poolMap.set(empIdStr, {
           empleadoId: empIdStr,
@@ -4174,12 +4026,7 @@
           zona: emp?.zona || avail.zona || "—",
           rol: emp?.rol || avail.puestoRol || "camarero",
           margen: avail.margen || "Disponible",
-          hasExplicitAvail: true,
-          overlaps: evalRes.overlaps,
-          hasOtherAssignment: evalRes.hasOtherAssignment,
-          badgeText: evalRes.badgeText,
-          noticeText: evalRes.noticeText,
-          noticeType: evalRes.noticeType
+          hasExplicitAvail: true
         });
       });
 
@@ -4319,13 +4166,13 @@
       const defaultExit = state.schedule.end || "22:45";
       const nextSlots = [];
       for (let i = 0; i < safeEnc; i++) {
-        nextSlots.push(existingEnc[i] || { rol: "encargado", empleadoId: "", hora: isVipKitchen ? "16:00" : "19:30", horaSalida: defaultExit, huecoLibre: false });
+        nextSlots.push(existingEnc[i] || { convocatoriaId: null, rol: "encargado", empleadoId: "", hora: isVipKitchen ? "16:00" : "19:30", horaSalida: defaultExit, huecoLibre: false });
       }
       for (let i = 0; i < safeCam; i++) {
-        nextSlots.push(existingCam[i] || { rol: "camarero", empleadoId: "", hora: isVipKitchen ? "16:00" : "20:00", horaSalida: defaultExit, huecoLibre: false });
+        nextSlots.push(existingCam[i] || { convocatoriaId: null, rol: "camarero", empleadoId: "", hora: isVipKitchen ? "16:00" : "20:00", horaSalida: defaultExit, huecoLibre: false });
       }
       for (let i = 0; i < safeAza; i++) {
-        nextSlots.push(existingAza[i] || { rol: "azafata", empleadoId: "", hora: isVipKitchen ? "16:00" : "19:30", horaSalida: defaultExit, huecoLibre: false });
+        nextSlots.push(existingAza[i] || { convocatoriaId: null, rol: "azafata", empleadoId: "", hora: isVipKitchen ? "16:00" : "19:30", horaSalida: defaultExit, huecoLibre: false });
       }
 
       cfg.encCount = safeEnc;
@@ -4367,7 +4214,9 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
-      renderPostsAssembly();
+      if (isVipZoneName(state.currentUser?.zona)) {
+        renderPostsAssembly();
+      }
     }
 
     function onSlotExitHourChange(barra, slotIndex, horaSalida) {
@@ -4375,63 +4224,9 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].horaSalida = normalizeHHMM(horaSalida, state.schedule.end || "22:45");
-      renderPostsAssembly();
-    }
-
-    async function clearPostSlot(barra, slotIndex) {
-      if (isActiveMatchLocked()) {
-        showBanner("encMsg", "Este partido está bloqueado: no se pueden limpiar líneas.", "warn");
-        return;
-      }
-
-      const cfg = ensurePostConfig(barra);
-      const slot = cfg.slots[slotIndex];
-      if (!slot) return;
-
-      const prevEmpId = slot.empleadoId ? String(slot.empleadoId) : "";
-      slot.empleadoId = "";
-      slot.huecoLibre = false;
-
-      if (!prevEmpId) {
+      if (isVipZoneName(state.currentUser?.zona)) {
         renderPostsAssembly();
-        return;
       }
-
-      const matchCode = getMatchCode();
-      const empRec = state.availabilities[prevEmpId];
-
-      // Solo borramos en Supabase si el registro del empleado sigue apuntando a esta misma barra
-      const shouldClearDb = !empRec || !empRec.barraAsignada || String(empRec.barraAsignada) === String(barra);
-
-      if (shouldClearDb) {
-        const { error } = await sbClient
-          .from("convocatorias")
-          .update({
-            barra_asignada: null,
-            puesto_rol: null,
-            hora_salida: null,
-            baja_tras_convocatoria: false,
-            puesto_baja: null
-          })
-          .eq("partido_id", matchCode)
-          .eq("empleado_id", prevEmpId);
-
-        if (error) {
-          showBanner("encMsg", `Error al limpiar la línea en Supabase: ${error.message}`, "err");
-          return;
-        }
-
-        if (empRec) {
-          empRec.barraAsignada = "";
-          empRec.horaSalidaCustom = "";
-          empRec.bajaTrasConvocatoria = false;
-          empRec.puestoBaja = "";
-        }
-      }
-
-      renderPostsAssembly();
-      renderRespondedTable();
-      showBanner("encMsg", `Línea limpiada en ${barra}: el puesto ha quedado libre.`, "ok");
     }
 
     async function savePostSlot(barra, slotIndex) {
@@ -4454,25 +4249,7 @@
       const horaLimpia = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : "19:30");
       const horaSalidaLimpia = isVip
         ? normalizeHHMM(slot.horaSalida, state.schedule.end || "22:45")
-        : normalizeHHMM(slot.horaSalida || state.schedule.end, state.schedule.end || "22:45");
-
-      const overlapCheck = evaluateCandidateAssignment({
-        empleadoId: slot.empleadoId,
-        targetBarra: barra,
-        targetStartHHMM: horaLimpia,
-        targetEndHHMM: horaSalidaLimpia,
-        excludeBarra: barra,
-        excludeSlotIndex: slotIndex
-      });
-
-      if (overlapCheck.overlaps) {
-        showBanner(
-          "encMsg",
-          `No se puede asignar: ${overlapCheck.noticeText}`,
-          "warn"
-        );
-        return;
-      }
+        : null;
 
       let empRecord = state.availabilities[String(slot.empleadoId)];
       if (!empRecord && isVip) {
@@ -4521,15 +4298,31 @@
         updatePayload.hora_salida = horaSalidaLimpia;
       }
 
-      let { error } = await sbClient
-        .from("convocatorias")
-        .upsert(updatePayload, { onConflict: "partido_id,empleado_id" });
+      const targetRowId = slot.convocatoriaId || empRecord.convocatoriaId || null;
+      let savedRow = null;
+      let error = null;
+
+      if (targetRowId) {
+        ({ data: savedRow, error } = await sbClient
+          .from("convocatorias")
+          .update(updatePayload)
+          .eq("id", targetRowId)
+          .select()
+          .single());
+      } else {
+        ({ data: savedRow, error } = await sbClient
+          .from("convocatorias")
+          .insert(updatePayload)
+          .select()
+          .single());
+      }
 
       if (error && isVip && String(error.message || "").toLowerCase().includes("hora_salida")) {
         delete updatePayload.hora_salida;
-        const retry = await sbClient
-          .from("convocatorias")
-          .upsert(updatePayload, { onConflict: "partido_id,empleado_id" });
+        const retry = targetRowId
+          ? await sbClient.from("convocatorias").update(updatePayload).eq("id", targetRowId).select().single()
+          : await sbClient.from("convocatorias").insert(updatePayload).select().single();
+        savedRow = retry.data;
         error = retry.error;
         if (!error) {
           showBanner(
@@ -4545,6 +4338,11 @@
         return;
       }
 
+      const persistedId = savedRow?.id ?? targetRowId ?? null;
+      slot.convocatoriaId = persistedId;
+      slot.huecoLibre = false;
+
+      empRecord.convocatoriaId = persistedId;
       empRecord.disponible = true;
       empRecord.barraAsignada = barra;
       empRecord.horaEntrada = horaLimpia;
@@ -4553,7 +4351,6 @@
       empRecord.bajaTrasConvocatoria = false;
       empRecord.puestoBaja = "";
       state.availabilities[String(empRecord.empleadoId)] = empRecord;
-      slot.huecoLibre = false;
 
       (state.dropAlerts || []).forEach((al) => {
         if (!al.cubierto && al.barra === barra) {
@@ -4571,12 +4368,6 @@
           "encMsg",
           `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}. AVISO DE SOLAPAMIENTO: ${empRecord.nombre} está convocada en ${conflict.zona} (${conflict.barra}) de ${conflict.horaEntrada} a ${conflict.horaSalida} y se pisan los horarios (se da prioridad a barras/zonas; revisa la convocatoria de Zonas VIP).`,
           "warn"
-        );
-      } else if (overlapCheck.hasOtherAssignment) {
-        showBanner(
-          "encMsg",
-          `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}. ${overlapCheck.noticeText}`,
-          "ok"
         );
       } else if (!isVip || updatePayload.hora_salida !== undefined) {
         showBanner("encMsg", `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}.`, "ok");
@@ -4614,24 +4405,13 @@
           else if (sl.rol === "azafata") azaIdx += 1;
           else camIdx += 1;
 
-          const currentSlotHour = normalizeHHMM(sl.hora, isVipKitchen ? "16:00" : "19:30");
-          const currentExitHour = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
-
           let candidatePool = [];
           if (isVip) {
-            candidatePool = getVipCandidatePool(post.barra, sIdx, currentSlotHour, currentExitHour);
+            candidatePool = getVipCandidatePool(post.barra, sIdx);
             if (sl.empleadoId && !candidatePool.some((c) => String(c.empleadoId) === String(sl.empleadoId))) {
               const av = state.availabilities[String(sl.empleadoId)];
               const em = (state.allEmployees || []).find((e) => String(e.id) === String(sl.empleadoId));
               if (av || em) {
-                const evalCurr = evaluateCandidateAssignment({
-                  empleadoId: sl.empleadoId,
-                  targetBarra: post.barra,
-                  targetStartHHMM: currentSlotHour,
-                  targetEndHHMM: currentExitHour,
-                  excludeBarra: post.barra,
-                  excludeSlotIndex: sIdx
-                });
                 candidatePool.unshift({
                   empleadoId: String(sl.empleadoId),
                   ficha: av?.ficha || em?.ficha || "—",
@@ -4639,34 +4419,25 @@
                   zona: av?.zona || em?.zona || "—",
                   rol: sl.rol,
                   margen: av?.margen || "Asignado",
-                  hasExplicitAvail: Boolean(av?.disponible),
-                  overlaps: evalCurr.overlaps,
-                  hasOtherAssignment: evalCurr.hasOtherAssignment,
-                  badgeText: evalCurr.badgeText,
-                  noticeText: evalCurr.noticeText,
-                  noticeType: evalCurr.noticeType
+                  hasExplicitAvail: Boolean(av?.disponible)
                 });
               }
             }
           } else {
-            candidatePool = disponibles.map((d) => {
+            const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
+            const currentSlotHourForCheck = normalizeHHMM(sl.hora, "19:30");
+            const currentSlotEndForCheck = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
+            const targetInterval = getShiftIntervalMinutes(currentSlotHourForCheck, currentSlotEndForCheck);
+
+            candidatePool = disponibles.filter((d) => {
               const empIdStr = String(d.empleadoId);
-              const evalRes = evaluateCandidateAssignment({
-                empleadoId: empIdStr,
-                targetBarra: post.barra,
-                targetStartHHMM: currentSlotHour,
-                targetEndHHMM: currentExitHour,
-                excludeBarra: post.barra,
-                excludeSlotIndex: sIdx
-              });
-              return {
-                ...d,
-                overlaps: evalRes.overlaps,
-                hasOtherAssignment: evalRes.hasOtherAssignment,
-                badgeText: evalRes.badgeText,
-                noticeText: evalRes.noticeText,
-                noticeType: evalRes.noticeType
-              };
+              if (empIdStr === String(sl.empleadoId)) return true;
+              if (!takenElsewhere.has(empIdStr)) return true;
+
+              const prevStart = normalizeHHMM(d.horaEntrada, state.schedule.open || "20:00");
+              const prevEnd = normalizeHHMM(d.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
+              const prevInterval = getShiftIntervalMinutes(prevStart, prevEnd);
+              return !doIntervalsOverlap(prevInterval.start, prevInterval.end, targetInterval.start, targetInterval.end);
             });
           }
 
@@ -4681,45 +4452,26 @@
             ...candidatePool.map((d) => {
               const selected = String(sl.empleadoId) === String(d.empleadoId) ? "selected" : "";
               const extraZoneInfo = isVip && d.zona ? ` · ${d.zona}` : "";
-              const tagInfo = d.badgeText ? ` ${d.badgeText}` : "";
-              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${extraZoneInfo} · ${d.margen})${tagInfo}</option>`;
+              return `<option value="${d.empleadoId}" ${selected}>${d.nombre} (#${d.ficha}${extraZoneInfo} · ${d.margen})</option>`;
             })
           ].join("");
 
+          const currentSlotHour = normalizeHHMM(sl.hora, isVipKitchen ? "16:00" : "19:30");
           const hourOptions = slotPoolHours.map((t) => {
             const selected = currentSlotHour === t ? "selected" : "";
             return `<option value="${t}" ${selected}>${showDualTime ? `Ent. ${t}` : t}</option>`;
           }).join("");
 
+          const currentExitHour = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
           const exitHourOptions = slotPoolHours.map((t) => {
             const selected = currentExitHour === t ? "selected" : "";
             return `<option value="${t}" ${selected}>Sal. ${t}</option>`;
           }).join("");
 
-          const selectedCandidate = sl.empleadoId
-            ? candidatePool.find((c) => String(c.empleadoId) === String(sl.empleadoId))
-            : null;
-
-          const vipConflict = (isVip && sl.empleadoId)
+          const conflict = (isVip && sl.empleadoId)
             ? getNonVipConvocatoriaConflict(sl.empleadoId, currentSlotHour, currentExitHour)
             : null;
 
-          let noticeHtml = "";
-          if (selectedCandidate && selectedCandidate.hasOtherAssignment && selectedCandidate.noticeText) {
-            noticeHtml = `
-              <div class="context-notice ${selectedCandidate.noticeType === "warning" ? "warning" : "compatible"}">
-                ${selectedCandidate.noticeText}
-              </div>
-            `;
-          } else if (vipConflict) {
-            noticeHtml = `
-              <div class="context-notice warning">
-                Aviso: esta persona está convocada en <strong>${vipConflict.zona}</strong> (${vipConflict.barra}) de <strong>${vipConflict.horaEntrada}</strong> a <strong>${vipConflict.horaSalida}</strong> y se pisan los horarios. Se da prioridad a barras/zonas; cambia su convocatoria en Zonas VIP si procede.
-              </div>
-            `;
-          }
-
-          const hasAssignedPerson = Boolean(sl.empleadoId);
           const roleNumber = sl.rol === "encargado" ? encIdx : (sl.rol === "azafata" ? azaIdx : camIdx);
           const roleLabel = isFreeSlot
             ? "HUECO LIBRE"
@@ -4728,12 +4480,8 @@
             ? "slot-role-tag free"
             : (sl.rol === "encargado" ? "slot-role-tag" : (sl.rol === "azafata" ? "slot-role-tag azafata" : "slot-role-tag camarero"));
 
-          const rowBorderStyle = (selectedCandidate?.overlaps || vipConflict)
-            ? "border-color:#f59e0b;background:#fffbeb;"
-            : (selectedCandidate?.hasOtherAssignment ? "border-color:#93c5fd;" : "");
-
           return `
-            <div class="slot-row ${showDualTime ? "slot-row-dual-time" : ""} ${isFreeSlot ? "free-slot" : ""}" style="${rowBorderStyle}">
+            <div class="slot-row ${showDualTime ? "slot-row-dual-time" : ""} ${isFreeSlot ? "free-slot" : ""}" style="${conflict ? "border-color:#f59e0b;background:#fffbeb;" : ""}">
               <span class="${roleClass}">${roleLabel}</span>
               <select ${locked ? "disabled" : ""} onchange="onSlotEmployeeChange('${post.barra}', ${sIdx}, this.value)">
                 ${empOptions}
@@ -4746,13 +4494,12 @@
                   ${exitHourOptions}
                 </select>
               ` : ""}
-              <div class="slot-actions-wrap">
-                <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
-                ${hasAssignedPerson ? `
-                  <button class="clear-slot-btn" type="button" ${locked ? "disabled" : ""} title="Borrar asignación de esta línea" onclick="clearPostSlot('${post.barra}', ${sIdx})">Limpiar línea</button>
-                ` : ""}
-              </div>
-              ${noticeHtml}
+              <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
+              ${conflict ? `
+                <div style="grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px;">
+                  Aviso: esta persona está convocada en <strong>${conflict.zona}</strong> (${conflict.barra}) de <strong>${conflict.horaEntrada}</strong> a <strong>${conflict.horaSalida}</strong> y se pisan los horarios. Se da prioridad a barras/zonas; cambia su convocatoria en Zonas VIP si procede.
+                </div>
+              ` : ""}
             </div>
           `;
         }).join("");
