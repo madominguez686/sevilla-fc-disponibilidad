@@ -1778,6 +1778,13 @@
       return b.includes(" vip") || b.startsWith("vip ") || ["sky", "glasgow", "varsovia", "antepalco", "vip arza", "palcos"].includes(b);
     }
 
+    function getPostZoneName(barra) {
+      const found = PUESTOS_ESTADIO.find((p) => p.barra.toLowerCase() === String(barra || "").trim().toLowerCase());
+      if (found) return found.zona;
+      if (isVipPostName(barra)) return "Zonas VIP";
+      return "";
+    }
+
     function getEffectiveExitHour(row, fallbackExitHHMM) {
       if (row && (isVipPostName(row.barraAsignada) || isVipZoneName(row.zona)) && row.horaSalidaCustom) {
         return normalizeHHMM(row.horaSalidaCustom, fallbackExitHHMM);
@@ -1874,6 +1881,7 @@
       draftSinceHour: "15:00",
       allEmployees: [],
       availabilities: {},
+      assignmentsByEmpId: {},
       allMatchConvocatorias: [],
       pendingCollapsed: false,
       zoneSubView: "montar",
@@ -2585,8 +2593,8 @@
         document.getElementById("extrasSheetZoneLabel").textContent = user.zona;
         document.getElementById("signSheetZoneLabel").textContent = user.zona;
         document.getElementById("encZoneSubtitle").textContent = isVipZoneName(user.zona)
-          ? `Zonas VIP · Entrada y salida individual en todos los puestos VIP (Preparación de Cocina VIP, Salas y Palcos VIP) con todo el personal disponible.`
-          : `Zona ${user.zona} · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Selecciona encargados y camareros por puesto.`;
+          ? `Zonas VIP · Entrada y salida individual en todos los puestos VIP (Preparación de Cocina VIP, Salas y Palcos VIP) con todo el personal disponible (compatible con otras zonas si no se pisan horarios).`
+          : `Zona ${user.zona} · Orden: Almacén, Cocina, Bajas, Entreplantas y Altas. Multi-asignación permitida en distintos puestos/zonas si no se pisan horarios.`;
         renderVisibilityControl();
         switchZoneView(state.zoneSubView);
       } else {
@@ -3032,11 +3040,14 @@
         const zoneEmps = employees.filter((e) => !isAdminRole(e.rol) && String(e.zona).toLowerCase() === zona.toLowerCase());
         const zoneConvs = (convs || []).filter((r) => {
           const emp = byId.get(String(r.empleado_id));
-          return emp && String(emp.zona).toLowerCase() === zona.toLowerCase();
+          const rowZone = getPostZoneName(r.barra_asignada) || emp?.zona || "";
+          return String(rowZone).toLowerCase() === zona.toLowerCase();
         });
 
-        const respondidos = zoneConvs.length;
-        const disponibles = zoneConvs.filter((r) => Boolean(r.disponible)).length;
+        const uniqueRespondedIds = new Set(zoneConvs.map((r) => String(r.empleado_id)));
+        const respondidos = uniqueRespondedIds.size;
+        const disponiblesIds = new Set(zoneConvs.filter((r) => Boolean(r.disponible)).map((r) => String(r.empleado_id)));
+        const disponibles = disponiblesIds.size;
         const asignadosRows = zoneConvs.filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada));
         const zoneDrops = zoneConvs.filter((r) => !Boolean(r.disponible) && Boolean(r.baja_tras_convocatoria) && Boolean(r.puesto_baja));
 
@@ -3158,9 +3169,11 @@
 
     function renderAdminDetailedLists() {
       const zoneSel = document.getElementById("admZoneInspectSelect")?.value || "TODAS";
-      const filterByZone = (empZone) => {
+      const filterByZone = (empZone, postZone) => {
         if (zoneSel === "TODAS") return true;
-        return String(empZone || "").trim().toLowerCase() === zoneSel.toLowerCase();
+        const target = zoneSel.toLowerCase();
+        return String(postZone || empZone || "").trim().toLowerCase() === target
+          || String(empZone || "").trim().toLowerCase() === target;
       };
 
       const { employees, convs, byId } = adminSupervisionCache;
@@ -3175,18 +3188,21 @@
         .filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada))
         .map((r) => {
           const emp = byId.get(String(r.empleado_id));
+          const postZone = getPostZoneName(r.barra_asignada) || emp?.zona || "Sin zona";
           return {
             nombre: emp?.nombre || "Empleado",
             ficha: emp?.ficha || "—",
-            zona: emp?.zona || "Sin zona",
+            zona: postZone,
             barra: r.barra_asignada,
             rolKey: normalizeRoleKey(r.puesto_rol || emp?.rol || "camarero"),
             horaEntrada: normalizeHHMM(r.hora_entrada, "19:30"),
-            horaSalida: ((isVipKitchenPost(r.barra_asignada) || isVipZoneName(emp?.zona)) && r.hora_salida) ? normalizeHHMM(r.hora_salida, horaSalida) : horaSalida,
+            horaSalida: ((isVipKitchenPost(r.barra_asignada) || isVipZoneName(postZone)) && r.hora_salida)
+              ? normalizeHHMM(r.hora_salida, horaSalida)
+              : horaSalida,
             horasExtra: sanitizeExtraHours(r.horas_extra)
           };
         })
-        .filter((item) => filterByZone(item.zona))
+        .filter((item) => filterByZone(item.zona, item.zona))
         .sort((a, b) => a.barra.localeCompare(b.barra, "es") || a.nombre.localeCompare(b.nombre, "es"));
 
       const convWrap = document.getElementById("admConvocadosListWrap");
@@ -3242,7 +3258,7 @@
             barraAsignada: r.barra_asignada || ""
           };
         })
-        .filter((item) => filterByZone(item.zona))
+        .filter((item) => filterByZone(item.zona, ""))
         .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.nombre.localeCompare(b.nombre, "es"));
 
       const dispWrap = document.getElementById("admDisponiblesListWrap");
@@ -3287,7 +3303,7 @@
       const pendingRows = (employees || [])
         .filter((emp) => !isAdminRole(emp.rol) && !isZoneManagerRole(emp.rol))
         .filter((emp) => emp.id && !convByEmp.has(String(emp.id)))
-        .filter((emp) => filterByZone(emp.zona))
+        .filter((emp) => filterByZone(emp.zona, ""))
         .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
       const pendWrap = document.getElementById("admPendientesListWrap");
@@ -3313,6 +3329,7 @@
     async function loadExistingAvailabilityForUser(user) {
       const matchCode = getMatchCode();
       state.availabilities = {};
+      state.assignmentsByEmpId = {};
       state.postConfigs = {};
       state.dropAlerts = [];
 
@@ -3375,6 +3392,7 @@
 
       if (error) {
         state.availabilities = {};
+        state.assignmentsByEmpId = {};
         document.getElementById("respondedTableWrap").innerHTML =
           `<div style="font-size:12px;color:var(--bad);padding:8px 0;">Error cargando convocatorias: ${error.message}</div>`;
         return;
@@ -3386,6 +3404,7 @@
 
       if (empError) {
         state.availabilities = {};
+        state.assignmentsByEmpId = {};
         document.getElementById("respondedTableWrap").innerHTML =
           `<div style="font-size:12px;color:var(--bad);padding:8px 0;">Error cargando empleados: ${empError.message}</div>`;
         return;
@@ -3402,7 +3421,9 @@
         if (e.id) byId.set(String(e.id), e);
       });
 
+      const currentUserZone = String(state.currentUser?.zona || "").trim().toLowerCase();
       const merged = {};
+      const assignmentsMap = {};
       const configs = {};
       const dbDrops = [];
       let foundVisibilityFlag = false;
@@ -3420,7 +3441,10 @@
         const nombre = empDb?.nombre ?? "Empleado";
         const zona = empDb?.zona ?? "Sin zona";
         const horaClean = normalizeHHMM(row.hora_entrada, "19:30");
-        const horaSalidaClean = row.hora_salida ? normalizeHHMM(row.hora_salida, "") : (isVipZoneName(zona) ? state.schedule.end : "");
+        const postZone = getPostZoneName(row.barra_asignada) || zona;
+        const horaSalidaClean = row.hora_salida
+          ? normalizeHHMM(row.hora_salida, state.schedule.end)
+          : (isVipZoneName(postZone) ? state.schedule.end : "");
         const rolNormalizado = normalizeRoleKey(row.puesto_rol || empDb?.rol || "camarero");
         const disponible = Boolean(row.disponible);
         const barraAsignada = disponible ? (row.barra_asignada || "") : "";
@@ -3430,24 +3454,48 @@
         const horasExtraDb = sanitizeExtraHours(row.horas_extra);
 
         const prevRec = merged[empIdStr];
+        const belongsToCurrentZone = currentUserZone && String(postZone).trim().toLowerCase() === currentUserZone;
+        const pickAssignedField = (currVal, prevVal) => {
+          if (!barraAsignada) return prevVal || "";
+          if (belongsToCurrentZone || !prevRec?.barraAsignada) return currVal;
+          return prevVal;
+        };
+
         const record = {
           convocatoriaId: !barraAsignada ? row.id : (prevRec?.convocatoriaId ?? row.id),
           empleadoId: empIdStr,
           ficha,
           nombre,
           zona,
-          disponible,
+          disponible: disponible || Boolean(prevRec?.disponible),
           margen: parsed.label,
-          barraAsignada: barraAsignada || prevRec?.barraAsignada || "",
-          horaEntrada: barraAsignada ? horaClean : (prevRec?.horaEntrada || horaClean),
-          horaSalidaCustom: barraAsignada ? horaSalidaClean : (prevRec?.horaSalidaCustom || horaSalidaClean),
-          puestoRol: barraAsignada ? rolNormalizado : (prevRec?.puestoRol || rolNormalizado),
-          horasExtra: barraAsignada ? horasExtraDb : (prevRec?.horasExtra ?? horasExtraDb),
+          barraAsignada: pickAssignedField(barraAsignada, prevRec?.barraAsignada),
+          horaEntrada: pickAssignedField(horaClean, prevRec?.horaEntrada || horaClean),
+          horaSalidaCustom: pickAssignedField(horaSalidaClean, prevRec?.horaSalidaCustom || ""),
+          puestoRol: pickAssignedField(rolNormalizado, prevRec?.puestoRol || rolNormalizado),
+          horasExtra: belongsToCurrentZone ? horasExtraDb : (prevRec?.horasExtra ?? horasExtraDb),
           bajaTrasConvocatoria: bajaDb,
           puestoBaja: puestoBajaDb
         };
 
         merged[empIdStr] = record;
+
+        if (disponible && barraAsignada) {
+          if (!assignmentsMap[empIdStr]) assignmentsMap[empIdStr] = [];
+          assignmentsMap[empIdStr].push({
+            convocatoriaId: row.id,
+            empleadoId: empIdStr,
+            ficha,
+            nombre,
+            zona: postZone,
+            empleadoZonaBase: zona,
+            barraAsignada,
+            horaEntrada: horaClean,
+            horaSalida: horaSalidaClean || state.schedule.end,
+            puestoRol: rolNormalizado,
+            horasExtra: horasExtraDb
+          });
+        }
 
         if (!disponible && bajaDb && puestoBajaDb) {
           dbDrops.push({
@@ -3523,6 +3571,7 @@
       }
 
       state.availabilities = merged;
+      state.assignmentsByEmpId = assignmentsMap;
       state.postConfigs = configs;
     }
 
@@ -3692,6 +3741,7 @@
     function logoutUser() {
       state.currentUser = null;
       state.availabilities = {};
+      state.assignmentsByEmpId = {};
       state.postConfigs = {};
       state.dropAlerts = [];
       state.zoneSubView = "montar";
@@ -4020,39 +4070,40 @@
       return startA < endB && endA > startB;
     }
 
-    function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM) {
+    function getAnyConvocatoriaOverlap(empleadoId, startHHMM, endHHMM, excludeBarra = null) {
       if (!empleadoId) return null;
       const empIdStr = String(empleadoId);
-      const vipInterval = getShiftIntervalMinutes(
-        normalizeHHMM(vipStartHHMM, "19:30"),
-        normalizeHHMM(vipEndHHMM, state.schedule.end || "22:45")
+      const targetInterval = getShiftIntervalMinutes(
+        normalizeHHMM(startHHMM, "19:30"),
+        normalizeHHMM(endHHMM, state.schedule.end || "22:45")
       );
 
-      const conflicts = [];
-      Object.values(state.availabilities || {}).forEach((rec) => {
-        if (String(rec.empleadoId) !== empIdStr) return;
-        if (!rec.disponible || !rec.barraAsignada) return;
-        if (isVipZoneName(rec.zona) || isVipPostName(rec.barraAsignada)) return;
-
-        const otherStart = normalizeHHMM(rec.horaEntrada, state.schedule.open || "20:00");
-        const otherEnd = normalizeHHMM(rec.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
+      const list = state.assignmentsByEmpId[empIdStr] || [];
+      for (const item of list) {
+        if (excludeBarra && String(item.barraAsignada).trim().toLowerCase() === String(excludeBarra).trim().toLowerCase()) {
+          continue;
+        }
+        const otherStart = normalizeHHMM(item.horaEntrada, state.schedule.open || "20:00");
+        const otherEnd = normalizeHHMM(item.horaSalida || state.schedule.end || "22:45", state.schedule.end || "22:45");
         const otherInterval = getShiftIntervalMinutes(otherStart, otherEnd);
-
-        if (doIntervalsOverlap(vipInterval.start, vipInterval.end, otherInterval.start, otherInterval.end)) {
-          conflicts.push({
-            zona: rec.zona || "Zona exterior",
-            barra: rec.barraAsignada,
+        if (doIntervalsOverlap(targetInterval.start, targetInterval.end, otherInterval.start, otherInterval.end)) {
+          return {
+            zona: item.zona || "Otra zona",
+            barra: item.barraAsignada,
             horaEntrada: otherStart,
             horaSalida: otherEnd
-          });
+          };
         }
-      });
+      }
+      return null;
+    }
 
-      return conflicts.length ? conflicts[0] : null;
+    function getNonVipConvocatoriaConflict(empleadoId, vipStartHHMM, vipEndHHMM, excludeBarra = null) {
+      return getAnyConvocatoriaOverlap(empleadoId, vipStartHHMM, vipEndHHMM, excludeBarra);
     }
 
     function getVipCandidatePool(excludeBarra = null, excludeSlotIndex = -1) {
-      const takenInVip = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
+      const takenInSamePost = getAssignedEmployeeIds(excludeBarra, excludeSlotIndex);
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
       const poolMap = new Map();
 
@@ -4060,10 +4111,16 @@
         if (!avail || !avail.empleadoId) return;
         if (!avail.disponible) return;
         const empIdStr = String(avail.empleadoId);
-        if (takenInVip.has(empIdStr)) return;
+        if (takenInSamePost.has(empIdStr)) return;
 
         const emp = empById.get(empIdStr);
         if (emp && (isAdminRole(emp.rol) || isZoneManagerRole(emp.rol))) return;
+
+        const activeOtherZones = (state.assignmentsByEmpId[empIdStr] || [])
+          .filter((a) => String(a.barraAsignada).trim().toLowerCase() !== String(excludeBarra || "").trim().toLowerCase());
+        const otherZoneTag = activeOtherZones.length
+          ? ` · Convocado en ${activeOtherZones.map((a) => `${a.zona} (${a.horaEntrada}-${a.horaSalida})`).join(", ")}`
+          : "";
 
         poolMap.set(empIdStr, {
           empleadoId: empIdStr,
@@ -4071,7 +4128,7 @@
           nombre: emp?.nombre || avail.nombre || "Empleado",
           zona: emp?.zona || avail.zona || "—",
           rol: emp?.rol || avail.puestoRol || "camarero",
-          margen: avail.margen || "Disponible",
+          margen: `${avail.margen || "Disponible"}${otherZoneTag}`,
           hasExplicitAvail: true
         });
       });
@@ -4114,9 +4171,11 @@
           : hadDrop
             ? `<span class="pill-mini pill-no">Baja · No disp.</span>`
             : `<span class="pill-mini pill-no">No disp.</span>`;
-        const horaTxt = normalizeHHMM(r.horaEntrada, "");
+        const empAssigns = state.assignmentsByEmpId[String(r.empleadoId)] || [];
         const puestoTxt = r.disponible
-          ? (r.barraAsignada ? `<strong>${r.barraAsignada}</strong>${horaTxt ? ` (${horaTxt})` : ""}` : `<span style="color:var(--muted);">Sin asignar</span>`)
+          ? (empAssigns.length
+            ? empAssigns.map((a) => `<strong>${a.barraAsignada}</strong> (${a.zona} · ${a.horaEntrada}-${a.horaSalida})`).join("<br>")
+            : (r.barraAsignada ? `<strong>${r.barraAsignada}</strong> (${normalizeHHMM(r.horaEntrada, "")})` : `<span style="color:var(--muted);">Sin asignar</span>`))
           : hadDrop
             ? `<span style="color:var(--bad);font-weight:700;">Hueco libre (${r.puestoBaja})</span>`
             : `<span style="color:var(--muted);">—</span>`;
@@ -4260,9 +4319,7 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
-      if (isVipZoneName(state.currentUser?.zona)) {
-        renderPostsAssembly();
-      }
+      renderPostsAssembly();
     }
 
     function onSlotExitHourChange(barra, slotIndex, horaSalida) {
@@ -4270,9 +4327,7 @@
       const cfg = ensurePostConfig(barra);
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].horaSalida = normalizeHHMM(horaSalida, state.schedule.end || "22:45");
-      if (isVipZoneName(state.currentUser?.zona)) {
-        renderPostsAssembly();
-      }
+      renderPostsAssembly();
     }
 
     async function savePostSlot(barra, slotIndex) {
@@ -4295,10 +4350,10 @@
       const horaLimpia = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : "19:30");
       const horaSalidaLimpia = isVip
         ? normalizeHHMM(slot.horaSalida, state.schedule.end || "22:45")
-        : null;
+        : normalizeHHMM(slot.horaSalida || state.schedule.end, "22:45");
 
       let empRecord = state.availabilities[String(slot.empleadoId)];
-      if (!empRecord && isVip) {
+      if (!empRecord) {
         const empBase = (state.allEmployees || []).find((e) => String(e.id) === String(slot.empleadoId));
         if (!empBase) {
           showBanner("encMsg", "No se encontró el empleado seleccionado en la plantilla.", "err");
@@ -4311,23 +4366,18 @@
           nombre: empBase.nombre,
           zona: empBase.zona,
           disponible: true,
-          margen: "Disponible (asignado VIP)",
+          margen: "Disponible (asignado)",
           barraAsignada: "",
           horaEntrada: horaLimpia,
-          horaSalidaCustom: horaSalidaLimpia || "",
+          horaSalidaCustom: isVip ? horaSalidaLimpia : "",
           puestoRol: normalizeRoleKey(slot.rol),
           horasExtra: 0,
           bajaTrasConvocatoria: false,
           puestoBaja: ""
         };
-      } else if (!empRecord) {
-        showBanner("encMsg", "No se encontró el registro de disponibilidad del empleado seleccionado.", "err");
-        return;
       }
 
-      const conflict = isVip
-        ? getNonVipConvocatoriaConflict(empRecord.empleadoId, horaLimpia, horaSalidaLimpia || state.schedule.end)
-        : null;
+      const conflict = getAnyConvocatoriaOverlap(empRecord.empleadoId, horaLimpia, horaSalidaLimpia, barra);
 
       const updatePayload = {
         partido_id: matchCode,
@@ -4344,7 +4394,14 @@
         updatePayload.hora_salida = horaSalidaLimpia;
       }
 
-      const targetRowId = slot.convocatoriaId || (!empRecord.barraAsignada ? empRecord.convocatoriaId : null);
+      const currentZoneStr = String(state.currentUser?.zona || "").trim().toLowerCase();
+      const existingInCurrentZone = (state.assignmentsByEmpId[String(empRecord.empleadoId)] || []).find(
+        (a) => String(a.zona).trim().toLowerCase() === currentZoneStr
+      );
+      const targetRowId = slot.convocatoriaId
+        || existingInCurrentZone?.convocatoriaId
+        || (!empRecord.barraAsignada ? empRecord.convocatoriaId : null);
+
       let savedRow = null;
       let error = null;
 
@@ -4400,6 +4457,26 @@
       empRecord.puestoBaja = "";
       state.availabilities[String(empRecord.empleadoId)] = empRecord;
 
+      const empIdStr = String(empRecord.empleadoId);
+      const postZone = getPostZoneName(barra) || state.currentUser?.zona || empRecord.zona;
+      const currentList = (state.assignmentsByEmpId[empIdStr] || []).filter(
+        (a) => String(a.barraAsignada).trim().toLowerCase() !== barra.trim().toLowerCase()
+      );
+      currentList.push({
+        convocatoriaId: persistedId,
+        empleadoId: empIdStr,
+        ficha: empRecord.ficha,
+        nombre: empRecord.nombre,
+        zona: postZone,
+        empleadoZonaBase: empRecord.zona,
+        barraAsignada: barra,
+        horaEntrada: horaLimpia,
+        horaSalida: horaSalidaLimpia,
+        puestoRol: normalizeRoleKey(slot.rol),
+        horasExtra: empRecord.horasExtra || 0
+      });
+      state.assignmentsByEmpId[empIdStr] = currentList;
+
       (state.dropAlerts || []).forEach((al) => {
         if (!al.cubierto && al.barra === barra) {
           al.cubierto = true;
@@ -4414,7 +4491,7 @@
       if (conflict) {
         showBanner(
           "encMsg",
-          `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}. AVISO DE SOLAPAMIENTO: ${empRecord.nombre} está convocada en ${conflict.zona} (${conflict.barra}) de ${conflict.horaEntrada} a ${conflict.horaSalida} y se pisan los horarios (se da prioridad a barras/zonas; revisa la convocatoria de Zonas VIP).`,
+          `Guardado: ${empRecord.nombre} en ${barra} (${roleDisplay}) ${horarioMsg}. AVISO DE SOLAPAMIENTO: ${empRecord.nombre} ya está convocada en ${conflict.zona} (${conflict.barra}) de ${conflict.horaEntrada} a ${conflict.horaSalida} y se pisan los horarios. Revísalo con el otro encargado de zona.`,
           "warn"
         );
       } else if (!isVip || updatePayload.hora_salida !== undefined) {
@@ -4472,20 +4549,11 @@
               }
             }
           } else {
-            const takenElsewhere = getAssignedEmployeeIds(post.barra, sIdx);
-            const currentSlotHourForCheck = normalizeHHMM(sl.hora, "19:30");
-            const currentSlotEndForCheck = normalizeHHMM(sl.horaSalida, state.schedule.end || "22:45");
-            const targetInterval = getShiftIntervalMinutes(currentSlotHourForCheck, currentSlotEndForCheck);
-
+            const takenInSamePost = getAssignedEmployeeIds(post.barra, sIdx);
             candidatePool = disponibles.filter((d) => {
               const empIdStr = String(d.empleadoId);
               if (empIdStr === String(sl.empleadoId)) return true;
-              if (!takenElsewhere.has(empIdStr)) return true;
-
-              const prevStart = normalizeHHMM(d.horaEntrada, state.schedule.open || "20:00");
-              const prevEnd = normalizeHHMM(d.horaSalidaCustom || state.schedule.end || "22:45", state.schedule.end || "22:45");
-              const prevInterval = getShiftIntervalMinutes(prevStart, prevEnd);
-              return !doIntervalsOverlap(prevInterval.start, prevInterval.end, targetInterval.start, targetInterval.end);
+              return !takenInSamePost.has(empIdStr);
             });
           }
 
@@ -4516,8 +4584,8 @@
             return `<option value="${t}" ${selected}>Sal. ${t}</option>`;
           }).join("");
 
-          const conflict = (isVip && sl.empleadoId)
-            ? getNonVipConvocatoriaConflict(sl.empleadoId, currentSlotHour, currentExitHour)
+          const conflict = sl.empleadoId
+            ? getAnyConvocatoriaOverlap(sl.empleadoId, currentSlotHour, currentExitHour, post.barra)
             : null;
 
           const roleNumber = sl.rol === "encargado" ? encIdx : (sl.rol === "azafata" ? azaIdx : camIdx);
@@ -4545,7 +4613,7 @@
               <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${sIdx})">${locked ? "Bloqueado" : "Guardar"}</button>
               ${conflict ? `
                 <div style="grid-column: 1 / -1; font-size: 11px; font-weight: 700; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px;">
-                  Aviso: esta persona está convocada en <strong>${conflict.zona}</strong> (${conflict.barra}) de <strong>${conflict.horaEntrada}</strong> a <strong>${conflict.horaSalida}</strong> y se pisan los horarios. Se da prioridad a barras/zonas; cambia su convocatoria en Zonas VIP si procede.
+                  Aviso: esta persona ya está convocada en <strong>${conflict.zona}</strong> (${conflict.barra}) de <strong>${conflict.horaEntrada}</strong> a <strong>${conflict.horaSalida}</strong> y se pisan los horarios. Coordínalo con el otro encargado de zona.
                 </div>
               ` : ""}
             </div>
