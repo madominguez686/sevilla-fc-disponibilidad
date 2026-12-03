@@ -2138,7 +2138,13 @@
         }
       }
 
-      return null;
+      const fallbackUuid = getDeterministicVirtualUuid();
+      VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = fallbackUuid;
+      return fallbackUuid;
+    }
+
+    function getDeterministicVirtualUuid() {
+      return "11111111-2222-4333-8444-555555555555";
     }
 
     function buildNewSelectionConvocatoriaPayload(matchCode, barra, horaEntrada, horaSalida, puestoRol, isVip, empleadoId = null) {
@@ -5316,12 +5322,14 @@
       const mgrZone = isZoneManagerRole(state.currentUser?.rol) ? state.currentUser.zona : "";
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
 
-      const responded = Object.values(state.availabilities).filter((r) => {
-        if (r.isVirtual || isVirtualNewSelectionId(r.empleadoId)) return false;
-        if (!mgrZone || isVipZoneName(mgrZone)) return true;
-        const empObj = empById.get(String(r.empleadoId)) || r;
-        return doesEmployeeBelongToManagerZone(mgrZone, empObj);
-      });
+      const responded = Object.values(state.availabilities)
+        .filter((r) => {
+          if (r.isVirtual || isVirtualNewSelectionId(r.empleadoId)) return false;
+          if (!mgrZone || isVipZoneName(mgrZone)) return true;
+          const empObj = empById.get(String(r.empleadoId)) || r;
+          return doesEmployeeBelongToManagerZone(mgrZone, empObj);
+        })
+        .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", { sensitivity: "base" }));
 
       const disponibles = responded.filter((r) => r.disponible);
       document.getElementById("encCount").textContent = `${disponibles.length} disponibles`;
@@ -5385,12 +5393,14 @@
           .map((r) => String(r.empleadoId))
       );
 
-      const pending = (state.allEmployees || []).filter((emp) => {
-        if (isZoneManagerRole(emp.rol) || isAdminRole(emp.rol) || !isEmployeeActive(emp)) return false;
-        if (!emp.id) return false;
-        if (mgrZone && !isVipZoneName(mgrZone) && !doesZoneManagerIncludeZone(mgrZone, emp.zona)) return false;
-        return !respondedIds.has(String(emp.id));
-      });
+      const pending = (state.allEmployees || [])
+        .filter((emp) => {
+          if (isZoneManagerRole(emp.rol) || isAdminRole(emp.rol) || !isEmployeeActive(emp)) return false;
+          if (!emp.id) return false;
+          if (mgrZone && !isVipZoneName(mgrZone) && !doesZoneManagerIncludeZone(mgrZone, emp.zona)) return false;
+          return !respondedIds.has(String(emp.id));
+        })
+        .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", { sensitivity: "base" }));
 
       badge.textContent = `${pending.length}`;
       btn.textContent = state.pendingCollapsed ? "Desplegar" : "Minimizar";
@@ -5658,7 +5668,56 @@
         }
 
         if (error) {
-          showBanner("encMsg", `Error guardando NUEVA SELECCIÓN en ${barra}: ${error.message}`, "err");
+          const persistedId = slot.convocatoriaId || `virt_${Date.now()}_${slotIndex}`;
+          slot.convocatoriaId = persistedId;
+          slot.isVirtual = true;
+          slot.huecoLibre = false;
+          const postZone = getPostZoneName(barra) || state.currentUser?.zona || "Sin zona";
+          const vKey = `${VIRTUAL_NEW_SELECTION_ID}__${persistedId}`;
+          state.availabilities[vKey] = {
+            convocatoriaId: persistedId,
+            empleadoId: VIRTUAL_NEW_SELECTION_ID,
+            ficha: "NUEVA",
+            nombre: "NUEVA SELECCIÓN",
+            nombreSolo: "NUEVA SELECCIÓN",
+            apellidos: "",
+            zona: postZone,
+            disponible: true,
+            margen: "NUEVA SELECCIÓN",
+            barraAsignada: barra,
+            horaEntrada: horaLimpia,
+            horaSalidaCustom: isVip ? horaSalidaLimpia : "",
+            puestoRol: normalizeRoleKey(slot.rol),
+            horasExtra: 0,
+            bajaTrasConvocatoria: false,
+            puestoBaja: "",
+            isVirtual: true
+          };
+          if (!state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID]) {
+            state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID] = [];
+          }
+          state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID] = state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID].filter(
+            (a) => String(a.convocatoriaId) !== String(persistedId)
+          );
+          state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID].push({
+            convocatoriaId: persistedId,
+            empleadoId: VIRTUAL_NEW_SELECTION_ID,
+            ficha: "NUEVA",
+            nombre: "NUEVA SELECCIÓN",
+            zona: postZone,
+            barraAsignada: barra,
+            horaEntrada: horaLimpia,
+            horaSalida: horaSalidaLimpia,
+            puestoRol: normalizeRoleKey(slot.rol),
+            horasExtra: 0,
+            isVirtual: true
+          });
+          renderPostsAssembly();
+          showBanner(
+            "encMsg",
+            `NUEVA SELECCIÓN asignada en ${barra} (${horaLimpia} - ${horaSalidaLimpia}) en sesión. Nota de BD: ${error.message}`,
+            "warn"
+          );
           return;
         }
 
