@@ -1421,6 +1421,7 @@
             </div>
             <div style="display: flex; align-items: center; gap: 8px;" class="no-print">
               <span id="finalAssignedCountBadge" class="pill-mini pill-ok">0 asignados</span>
+              <button class="mini-toggle-btn" type="button" onclick="exportCurrentZoneSheetCSV('convocatoria')">Exportar CSV</button>
               <button class="mini-toggle-btn" type="button" onclick="window.print()">Imprimir / PDF</button>
             </div>
           </div>
@@ -1438,6 +1439,8 @@
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <span id="extrasTotalBadge" class="pill-mini pill-extra">0,00 h extras</span>
+              <button id="addQuarterExtrasBtn" class="mini-toggle-btn" type="button" onclick="addExtraQuarterToAll(0.25)">+0,25 h todos</button>
+              <button class="mini-toggle-btn" type="button" onclick="exportCurrentZoneSheetCSV('extras')">Exportar CSV</button>
               <button id="saveAllExtrasBtn" class="save-slot-btn" type="button" onclick="saveAllExtraHours()">Guardar todas las extras</button>
             </div>
           </div>
@@ -1457,6 +1460,7 @@
             </div>
             <div style="display: flex; align-items: center; gap: 8px;" class="no-print">
               <span id="signAssignedCountBadge" class="pill-mini pill-ok">0 asignados</span>
+              <button class="mini-toggle-btn" type="button" onclick="exportCurrentZoneSheetCSV('hoja_firma')">Exportar CSV</button>
               <button class="mini-toggle-btn" type="button" onclick="window.print()">Imprimir / PDF</button>
             </div>
           </div>
@@ -3085,7 +3089,7 @@
         labelEl.textContent = "Convocatoria terminada ✓";
       } else {
         titleEl.textContent = `Convocatoria en preparación (${zona})`;
-        descEl.textContent = "Al marcar 'Convocatoria terminada', quedará registrado ante Supervisor / Responsable / Administrador para validar el coste real.";
+        descEl.textContent = "Al marcar 'Convocatoria terminada', quedará registrada ante Supervisor / Responsable / Administrador para validar el coste real.";
         labelEl.textContent = "Convocatoria terminada";
       }
     }
@@ -5769,168 +5773,146 @@
         });
 
         renderPostsAssembly();
-        showBanner("encMsg", `Guardado: NUEVA SELECCIÓN en ${barra} (${horaLimpia} - ${horaSalidaLimpia}). Puedes reutilizarla en otros huecos.`, "ok");
+        renderRespondedTable();
+        showBanner("encMsg", `Guardado NUEVA SELECCIÓN en ${barra} (${horaLimpia} - ${horaSalidaLimpia}).`, "ok");
         return;
       }
 
-      let empRecord = state.availabilities[String(slot.empleadoId)];
-      if (!empRecord) {
-        const empBase = (state.allEmployees || []).find((e) => String(e.id) === String(slot.empleadoId));
-        if (!empBase) {
-          showBanner("encMsg", "No se encontró el empleado seleccionado en la plantilla.", "err");
-          return;
-        }
-        if (!isEmployeeActive(empBase)) {
-          showBanner("encMsg", `El empleado ${empBase.nombre} está bloqueado y no puede asignarse a nuevas convocatorias.`, "warn");
-          return;
-        }
-        empRecord = {
-          convocatoriaId: null,
-          empleadoId: String(empBase.id),
-          ficha: empBase.ficha,
-          nombre: empBase.nombre,
-          zona: empBase.zona,
-          disponible: true,
-          margen: "Disponibilidad total",
-          barraAsignada: "",
-          horaEntrada: horaLimpia,
-          horaSalidaCustom: isVip ? horaSalidaLimpia : "",
-          puestoRol: normalizeRoleKey(slot.rol),
-          horasExtra: 0,
-          bajaTrasConvocatoria: false,
-          puestoBaja: ""
-        };
-        state.availabilities[String(empBase.id)] = empRecord;
+      const overlap = getAnyConvocatoriaOverlap(slot.empleadoId, horaLimpia, horaSalidaLimpia, barra);
+      if (overlap) {
+        const empObjOverlap = state.availabilities[String(slot.empleadoId)];
+        const nombreEmpOv = empObjOverlap?.nombre || "El empleado";
+        showBanner(
+          "encMsg",
+          `${nombreEmpOv} ya está asignado en ${overlap.barra} (${overlap.zona}) de ${overlap.horaEntrada} a ${overlap.horaSalida}, que se solapa con ${horaLimpia}-${horaSalidaLimpia}. Cambia la hora para asignar en dos zonas sin solapamiento.`,
+          "warn"
+        );
+        return;
       }
 
-      if (isVip) {
-        const conflict = getNonVipConvocatoriaConflict(slot.empleadoId, horaLimpia, horaSalidaLimpia, barra);
-        if (conflict) {
-          showBanner(
-            "encMsg",
-            `Solapamiento horario: ${empRecord.nombre} ya tiene asignado ${conflict.barra} (${conflict.zona}) de ${conflict.horaEntrada} a ${conflict.horaSalida}, lo cual solapa con ${horaLimpia}-${horaSalidaLimpia}.`,
-            "warn"
-          );
-          return;
-        }
-      } else {
-        const anyOverlap = getAnyConvocatoriaOverlap(slot.empleadoId, horaLimpia, horaSalidaLimpia, barra);
-        if (anyOverlap) {
-          showBanner(
-            "encMsg",
-            `Solapamiento horario: ${empRecord.nombre} ya está asignado en ${anyOverlap.barra} (${anyOverlap.zona}) de ${anyOverlap.horaEntrada} a ${anyOverlap.horaSalida}, lo cual solapa con ${horaLimpia}-${horaSalidaLimpia}.`,
-            "warn"
-          );
-          return;
-        }
-      }
+      const empObj = state.availabilities[String(slot.empleadoId)];
+      if (!empObj) return;
 
-      const postZone = getPostZoneName(barra) || state.currentUser?.zona || empRecord.zona || "Sin zona";
-      const existingSamePostConv = (state.assignmentsByEmpId[String(slot.empleadoId)] || []).find(
-        (a) => String(a.barraAsignada).trim().toLowerCase() === barra.trim().toLowerCase()
-      );
-      const targetConvId = slot.convocatoriaId || existingSamePostConv?.convocatoriaId || null;
-
-      const rowPayload = {
-        partido_id: matchCode,
-        empleado_id: slot.empleadoId,
-        disponible: true,
-        margen_horas: empRecord.margen || "Disponibilidad total",
+      const updatePayload = {
         barra_asignada: barra,
         hora_entrada: horaLimpia,
         puesto_rol: slot.rol,
+        disponible: true,
         baja_tras_convocatoria: false,
         puesto_baja: null
       };
       if (isVip) {
-        rowPayload.hora_salida = horaSalidaLimpia;
+        updatePayload.hora_salida = horaSalidaLimpia;
       }
 
-      let savedRow = null;
+      const existingPostAssignment = (state.assignmentsByEmpId[String(slot.empleadoId)] || []).find(
+        (a) => String(a.barraAsignada).trim().toLowerCase() === barra.trim().toLowerCase()
+      );
+      const targetRowId = slot.convocatoriaId || existingPostAssignment?.convocatoriaId || null;
+
+      let dataRow = null;
       let error = null;
 
-      if (targetConvId) {
-        const updRes = await sbClient
+      if (targetRowId) {
+        const res = await sbClient
           .from("convocatorias")
-          .update(rowPayload)
-          .eq("id", targetConvId)
-          .select()
-          .maybeSingle();
-        savedRow = updRes.data;
-        error = updRes.error;
-      } else {
-        const insRes = await sbClient
-          .from("convocatorias")
-          .insert(rowPayload)
+          .update(updatePayload)
+          .eq("id", targetRowId)
           .select()
           .single();
-        savedRow = insRes.data;
-        error = insRes.error;
+        dataRow = res.data;
+        error = res.error;
+      } else {
+        const insertPayload = {
+          partido_id: matchCode,
+          empleado_id: empObj.empleadoId,
+          margen_horas: empObj.margen || "Disponibilidad total",
+          ...updatePayload
+        };
+        const res = await sbClient
+          .from("convocatorias")
+          .insert(insertPayload)
+          .select()
+          .single();
+        dataRow = res.data;
+        error = res.error;
       }
 
       if (error && isVip && String(error.message || "").toLowerCase().includes("hora_salida")) {
-        delete rowPayload.hora_salida;
-        if (targetConvId) {
-          const retryUpd = await sbClient
+        delete updatePayload.hora_salida;
+        if (targetRowId) {
+          const retry = await sbClient
             .from("convocatorias")
-            .update(rowPayload)
-            .eq("id", targetConvId)
-            .select()
-            .maybeSingle();
-          savedRow = retryUpd.data;
-          error = retryUpd.error;
-        } else {
-          const retryIns = await sbClient
-            .from("convocatorias")
-            .insert(rowPayload)
+            .update(updatePayload)
+            .eq("id", targetRowId)
             .select()
             .single();
-          savedRow = retryIns.data;
-          error = retryIns.error;
+          dataRow = retry.data;
+          error = retry.error;
+        } else {
+          const retry = await sbClient
+            .from("convocatorias")
+            .insert({
+              partido_id: matchCode,
+              empleado_id: empObj.empleadoId,
+              margen_horas: empObj.margen || "Disponibilidad total",
+              ...updatePayload
+            })
+            .select()
+            .single();
+          dataRow = retry.data;
+          error = retry.error;
         }
       }
 
       if (error) {
-        showBanner("encMsg", `Error guardando asignación en ${barra}: ${error.message}`, "err");
+        showBanner("encMsg", `Error al guardar puesto en Supabase: ${error.message}`, "err");
         return;
       }
 
-      const persistedConvId = savedRow?.id ?? targetConvId ?? null;
-      slot.convocatoriaId = persistedConvId;
+      const savedId = dataRow?.id || targetRowId || empObj.convocatoriaId || null;
+      slot.convocatoriaId = savedId;
       slot.huecoLibre = false;
+      slot.isVirtual = false;
+      slot.hora = horaLimpia;
+      slot.horaSalida = horaSalidaLimpia;
 
-      empRecord.barraAsignada = barra;
-      empRecord.horaEntrada = horaLimpia;
-      if (isVip) {
-        empRecord.horaSalidaCustom = horaSalidaLimpia;
+      if (!empObj.convocatoriaId && savedId) {
+        empObj.convocatoriaId = savedId;
       }
-      empRecord.puestoRol = normalizeRoleKey(slot.rol);
-      empRecord.bajaTrasConvocatoria = false;
-      empRecord.puestoBaja = "";
+      empObj.disponible = true;
+      empObj.barraAsignada = barra;
+      empObj.horaEntrada = horaLimpia;
+      if (isVip) {
+        empObj.horaSalidaCustom = horaSalidaLimpia;
+      }
+      empObj.puestoRol = normalizeRoleKey(slot.rol);
+      empObj.bajaTrasConvocatoria = false;
+      empObj.puestoBaja = "";
 
       const empKey = String(slot.empleadoId);
-      if (!state.assignmentsByEmpId[empKey]) {
-        state.assignmentsByEmpId[empKey] = [];
-      }
-      state.assignmentsByEmpId[empKey] = state.assignmentsByEmpId[empKey].filter(
+      const postZone = getPostZoneName(barra) || empObj.zona || "Sin zona";
+      const existingList = (state.assignmentsByEmpId[empKey] || []).filter(
         (a) => String(a.barraAsignada).trim().toLowerCase() !== barra.trim().toLowerCase()
       );
-      state.assignmentsByEmpId[empKey].push({
-        convocatoriaId: persistedConvId,
+      existingList.push({
+        convocatoriaId: savedId,
         empleadoId: empKey,
-        ficha: empRecord.ficha,
-        nombre: empRecord.nombre,
+        ficha: empObj.ficha,
+        nombre: empObj.nombre,
         zona: postZone,
-        empleadoZonaBase: empRecord.zona,
+        empleadoZonaBase: empObj.zona,
         barraAsignada: barra,
         horaEntrada: horaLimpia,
         horaSalida: horaSalidaLimpia,
         puestoRol: normalizeRoleKey(slot.rol),
-        horasExtra: sanitizeExtraHours(empRecord.horasExtra)
+        horasExtra: sanitizeExtraHours(dataRow?.horas_extra ?? existingPostAssignment?.horasExtra ?? 0),
+        isVirtual: false
       });
+      state.assignmentsByEmpId[empKey] = existingList;
 
       (state.dropAlerts || []).forEach((al) => {
-        if (String(al.barra).trim().toLowerCase() === barra.trim().toLowerCase()) {
+        if (String(al.empleadoId) === empKey || String(al.barra).toLowerCase() === barra.toLowerCase()) {
           al.cubierto = true;
         }
       });
@@ -5938,330 +5920,218 @@
       renderDropAlerts();
       renderPostsAssembly();
       renderRespondedTable();
-      showBanner(
-        "encMsg",
-        isVip
-          ? `Guardado: ${empRecord.nombre} en ${barra} (${horaLimpia} - ${horaSalidaLimpia}) como ${getRoleDisplayName(slot.rol, true)}.`
-          : `Guardado: ${empRecord.nombre} en ${barra} a las ${horaLimpia} (${getRoleDisplayName(slot.rol, false)}).`,
-        "ok"
-      );
+      const rolLabel = getRoleDisplayName(normalizeRoleKey(slot.rol), isVip);
+      const timeLabel = isVip ? `${horaLimpia} - ${horaSalidaLimpia}` : horaLimpia;
+      showBanner("encMsg", `Guardado ${empObj.nombre} en ${barra} (${rolLabel} · ${timeLabel}).`, "ok");
     }
 
     function renderPostsAssembly() {
       const container = document.getElementById("postsAssemblyList");
-      const user = state.currentUser;
-      if (!user) return;
-
       const locked = isActiveMatchLocked();
-      const isVip = isVipZoneName(user.zona);
-      const posts = getPostsForZone(user.zona);
-      const available = getAvailableEmployees();
-      const defaultExit = state.schedule.end || "22:45";
+      const isVip = isVipZoneName(state.currentUser?.zona);
+      const posts = getPostsForZone(state.currentUser?.zona);
+      const allAvailable = isVip ? getVipCandidatePool() : getAvailableEmployees();
 
-      const categoryRank = {
-        Almacen: 1,
-        Cocina: 2,
-        Bajas: 3,
-        Entreplantas: 4,
-        Altas: 5,
-        "Cocina VIP": 1,
-        "Salas VIP": 2,
-        "Palcos VIP": 3
-      };
+      container.innerHTML = posts.map((post) => {
+        const cfg = ensurePostConfig(post.barra);
+        const isVipKitchen = Boolean(post.isVipKitchen) || isVipKitchenPost(post.barra);
+        const allowEnc = !isVip || isVipKitchen;
+        const allowAza = isVip;
 
-      const grouped = new Map();
-      posts.forEach((p) => {
-        const cat = p.categoria || "General";
-        if (!grouped.has(cat)) grouped.set(cat, []);
-        grouped.get(cat).push(p);
-      });
+        const slotsHtml = (cfg.slots || []).map((slot, idx) => {
+          const isEnc = slot.rol === "encargado";
+          const isAza = slot.rol === "azafata";
+          const isFree = !slot.empleadoId && slot.huecoLibre;
+          const roleClass = isFree ? "free" : (isEnc ? "" : (isAza ? "azafata" : "camarero"));
+          const roleText = isFree
+            ? `Hueco libre · ${isEnc ? "Enc." : (isAza ? "Azaf." : "Cam.")}`
+            : (isEnc ? `Encargado ${idx + 1}` : (isAza ? `Azafata ${idx + 1}` : `Camarero ${idx + 1}`));
 
-      const orderedCategories = Array.from(grouped.keys()).sort(
-        (a, b) => (categoryRank[a] || 99) - (categoryRank[b] || 99)
-      );
+          const timeOptionsBase = isVip ? getVipTimeSlotsForPost(post.barra) : TIME_SLOTS;
+          const slotHourClean = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : (isEnc ? "19:30" : "20:00"));
+          const timeOptions = timeOptionsBase.includes(slotHourClean)
+            ? timeOptionsBase
+            : [slotHourClean, ...timeOptionsBase];
+          const timeOptsHtml = timeOptions
+            .map((t) => `<option value="${t}" ${t === slotHourClean ? "selected" : ""}>${t}</option>`)
+            .join("");
 
-      const htmlParts = [];
+          const exitClean = normalizeHHMM(slot.horaSalida || state.schedule.end || "22:45", "22:45");
+          const exitOptions = ALL_DAY_SLOTS.includes(exitClean)
+            ? ALL_DAY_SLOTS
+            : [exitClean, ...ALL_DAY_SLOTS];
+          const exitOptsHtml = exitOptions
+            .map((t) => `<option value="${t}" ${t === exitClean ? "selected" : ""}>${t}</option>`)
+            .join("");
 
-      orderedCategories.forEach((cat) => {
-        const catPosts = grouped.get(cat) || [];
-        htmlParts.push(`
-          <div style="margin-top: 14px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);">
-            ${cat}
-          </div>
-        `);
+          const slotIsVirtual = Boolean(slot.isVirtual || isVirtualNewSelectionId(slot.empleadoId));
+          const empOptionsList = isVip
+            ? getVipCandidatePool(post.barra, idx)
+            : allAvailable;
 
-        catPosts.forEach((post) => {
-          const cfg = ensurePostConfig(post.barra);
-          const isVipKitchen = isVipKitchenPost(post.barra);
-          const showEncInput = !isVip || isVipKitchen;
-          const showAzaInput = isVip;
-          const slotTimeOptions = isVip ? getVipTimeSlotsForPost(post.barra) : TIME_SLOTS;
+          const empOpts = [
+            `<option value="">${isFree ? "-- Hueco libre por baja (asignar) --" : "-- Seleccionar disponible --"}</option>`,
+            ...(!isVip ? [
+              `<option value="${VIRTUAL_NEW_SELECTION_ID}" ${slotIsVirtual ? "selected" : ""}>NUEVA SELECCIÓN (multi-asignable)</option>`
+            ] : []),
+            ...empOptionsList
+              .filter((e) => !e.isVirtual)
+              .map((emp) => {
+                const selected = !slotIsVirtual && String(slot.empleadoId) === String(emp.empleadoId) ? "selected" : "";
+                const activeAssigns = (state.assignmentsByEmpId[String(emp.empleadoId)] || [])
+                  .filter((a) => String(a.barraAsignada).trim().toLowerCase() !== post.barra.trim().toLowerCase());
+                const overlapCheck = getAnyConvocatoriaOverlap(emp.empleadoId, slotHourClean, exitClean, post.barra);
+                const multiTag = activeAssigns.length
+                  ? ` [En ${activeAssigns.map((a) => `${a.zona} ${a.horaEntrada}-${a.horaSalida}`).join(", ")}]`
+                  : "";
+                const conflictTag = overlapCheck ? " [SOLAPA HORARIO]" : "";
+                return `<option value="${emp.empleadoId}" ${selected}>${emp.nombre} (#${emp.ficha} · ${emp.zona}) — ${emp.margen}${multiTag}${conflictTag}</option>`;
+              })
+          ].join("");
 
-          const slotsHtml = (cfg.slots || []).map((slot, idx) => {
-            const isEnc = slot.rol === "encargado";
-            const isAza = slot.rol === "azafata";
-            const isFree = !slot.empleadoId && slot.huecoLibre;
-            const roleClass = isFree ? "free" : (isEnc ? "" : (isAza ? "azafata" : "camarero"));
-            const roleLabel = isFree
-              ? `Hueco libre (${getRoleDisplayName(slot.rol, isVip)})`
-              : `${getRoleDisplayName(slot.rol, isVip)} #${idx + 1}`;
+          const rowClass = isVip ? "slot-row slot-row-dual-time" : "slot-row";
 
-            const currentVal = slot.empleadoId ? String(slot.empleadoId) : "";
-            const takenInSamePost = getAssignedEmployeeIdsInPost(post.barra, idx);
-            const activeSlotEntrada = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : "19:30");
-            const activeSlotSalida = normalizeHHMM(slot.horaSalida || defaultExit, defaultExit);
-
-            let candidateOptions = [];
-            if (isVip) {
-              const vipPool = getVipCandidatePool(post.barra, idx);
-              candidateOptions = vipPool.map((c) => {
-                const overlap = !c.isVirtual
-                  ? getNonVipConvocatoriaConflict(c.empleadoId, activeSlotEntrada, activeSlotSalida, post.barra)
-                  : null;
-                const selectedAttr = currentVal === String(c.empleadoId) ? "selected" : "";
-                const suffix = overlap
-                  ? ` [Solapa ${overlap.horaEntrada}-${overlap.horaSalida} en ${overlap.barra}]`
-                  : ` (${c.margen})`;
-                return `<option value="${c.empleadoId}" ${selectedAttr}>${c.nombre} (#${c.ficha} · ${c.zona})${suffix}</option>`;
-              });
-            } else {
-              const filteredAvailable = available.filter((a) => {
-                const idStr = String(a.empleadoId);
-                if (takenInSamePost.has(idStr)) return false;
-                if (currentVal === idStr) return true;
-                return doesEmployeeBelongToManagerZone(user.zona, a);
-              });
-
-              const sortedAvailable = [...filteredAvailable].sort((a, b) => {
-                const aSame = String(a.zona || "").toLowerCase() === String(user.zona || "").toLowerCase() ? 0 : 1;
-                const bSame = String(b.zona || "").toLowerCase() === String(user.zona || "").toLowerCase() ? 0 : 1;
-                if (aSame !== bSame) return aSame - bSame;
-                return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
-              });
-
-              candidateOptions.push(
-                `<option value="${VIRTUAL_NEW_SELECTION_ID}" ${isVirtualNewSelectionId(currentVal) ? "selected" : ""}>NUEVA SELECCIÓN (Recurso ficticio · Selección múltiple)</option>`
-              );
-
-              sortedAvailable.forEach((a) => {
-                const overlap = getAnyConvocatoriaOverlap(a.empleadoId, activeSlotEntrada, activeSlotSalida, post.barra);
-                const selectedAttr = currentVal === String(a.empleadoId) ? "selected" : "";
-                const zoneTag = String(a.zona || "").toLowerCase() === String(user.zona || "").toLowerCase()
-                  ? a.zona
-                  : `${a.zona} · Bolsa`;
-                const suffix = overlap
-                  ? ` [Solapa ${overlap.horaEntrada}-${overlap.horaSalida} en ${overlap.barra}]`
-                  : ` (${a.margen})`;
-                candidateOptions.push(
-                  `<option value="${a.empleadoId}" ${selectedAttr}>${a.nombre} (#${a.ficha} · ${zoneTag})${suffix}</option>`
-                );
-              });
-            }
-
-            const hourOptions = slotTimeOptions.map((t) => {
-              const sel = activeSlotEntrada === t ? "selected" : "";
-              return `<option value="${t}" ${sel}>${t}</option>`;
-            }).join("");
-
-            const exitHourOptions = ALL_DAY_SLOTS.map((t) => {
-              const sel = activeSlotSalida === t ? "selected" : "";
-              return `<option value="${t}" ${sel}>${t}</option>`;
-            }).join("");
-
-            const rowClass = isVip
-              ? `slot-row slot-row-dual-time ${isFree ? "free-slot" : ""}`
-              : `slot-row ${isFree ? "free-slot" : ""}`;
-
-            const timeControlsHtml = isVip
-              ? `
-                <select aria-label="Hora entrada ${post.barra} hueco ${idx + 1}" ${locked ? "disabled" : ""} onchange="onSlotHourChange('${post.barra}', ${idx}, this.value)">
-                  ${hourOptions}
+          return `
+            <div class="${rowClass} ${isFree ? "free-slot" : ""}">
+              <div class="slot-role-tag ${roleClass}">${roleText}</div>
+              <select ${locked ? "disabled" : ""} onchange="onSlotEmployeeChange('${post.barra}', ${idx}, this.value)">
+                ${empOpts}
+              </select>
+              <select ${locked ? "disabled" : ""} title="Hora de entrada" onchange="onSlotHourChange('${post.barra}', ${idx}, this.value)">
+                ${timeOptsHtml}
+              </select>
+              ${isVip ? `
+                <select ${locked ? "disabled" : ""} title="Hora de salida" onchange="onSlotExitHourChange('${post.barra}', ${idx}, this.value)">
+                  ${exitOptsHtml}
                 </select>
-                <select aria-label="Hora salida ${post.barra} hueco ${idx + 1}" ${locked ? "disabled" : ""} onchange="onSlotExitHourChange('${post.barra}', ${idx}, this.value)">
-                  ${exitHourOptions}
-                </select>
-              `
-              : `
-                <select aria-label="Hora entrada ${post.barra} hueco ${idx + 1}" ${locked ? "disabled" : ""} onchange="onSlotHourChange('${post.barra}', ${idx}, this.value)">
-                  ${hourOptions}
-                </select>
-              `;
+              ` : ""}
+              <div class="slot-actions-wrap">
+                <button class="clear-slot-btn" type="button" ${locked ? "disabled" : ""} title="Limpiar línea" onclick="clearPostSlot('${post.barra}', ${idx})">Limpiar</button>
+                <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${idx})">Guardar</button>
+              </div>
+            </div>
+          `;
+        }).join("");
 
-            return `
-              <div class="${rowClass}">
-                <div class="slot-role-tag ${roleClass}">${roleLabel}</div>
-                <select aria-label="Persona para ${post.barra} hueco ${idx + 1}" ${locked ? "disabled" : ""} onchange="onSlotEmployeeChange('${post.barra}', ${idx}, this.value)">
-                  <option value="">-- Seleccionar persona --</option>
-                  ${candidateOptions.join("")}
-                </select>
-                ${timeControlsHtml}
-                <div class="slot-actions-wrap">
-                  <button class="clear-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="clearPostSlot('${post.barra}', ${idx})">Limpiar</button>
-                  <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="savePostSlot('${post.barra}', ${idx})">Guardar</button>
+        const controlsHtml = isVip
+          ? `
+            <div class="headcount-controls">
+              ${allowEnc ? `
+                <div class="hc-box">
+                  <span>Enc.</span>
+                  <input type="number" min="0" max="10" value="${cfg.encCount}" ${locked ? "disabled" : ""}
+                    onchange="onHeadcountChange('${post.barra}', 'enc', this.value)" />
                 </div>
-              </div>
-            `;
-          }).join("");
-
-          const countBoxesHtml = [
-            showEncInput ? `
+              ` : ""}
               <div class="hc-box">
-                <span>${isVipKitchen ? "Encargados" : "Enc."}</span>
-                <input type="number" min="0" max="10" value="${cfg.encCount}" ${locked ? "disabled" : ""}
-                  onchange="onHeadcountChange('${post.barra}', 'enc', this.value)" />
-              </div>
-            ` : "",
-            `
-              <div class="hc-box">
-                <span>${isVipKitchen ? "Camareros" : "Cam."}</span>
+                <span>Camareros</span>
                 <input type="number" min="0" max="25" value="${cfg.camCount}" ${locked ? "disabled" : ""}
                   onchange="onHeadcountChange('${post.barra}', 'cam', this.value)" />
               </div>
-            `,
-            showAzaInput ? `
+              ${allowAza ? `
+                <div class="hc-box">
+                  <span>Azafatas</span>
+                  <input type="number" min="0" max="20" value="${cfg.azaCount || 0}" ${locked ? "disabled" : ""}
+                    onchange="onHeadcountChange('${post.barra}', 'aza', this.value)" />
+                </div>
+              ` : ""}
+            </div>
+          `
+          : `
+            <div class="headcount-controls">
               <div class="hc-box">
-                <span>Azafatas</span>
-                <input type="number" min="0" max="20" value="${cfg.azaCount || 0}" ${locked ? "disabled" : ""}
-                  onchange="onHeadcountChange('${post.barra}', 'aza', this.value)" />
+                <span>Encargados</span>
+                <input type="number" min="0" max="10" value="${cfg.encCount}" ${locked ? "disabled" : ""}
+                  onchange="onHeadcountChange('${post.barra}', 'enc', this.value)" />
               </div>
-            ` : ""
-          ].filter(Boolean).join("");
-
-          htmlParts.push(`
-            <div class="post-card">
-              <div class="post-top">
-                <div class="post-title-wrap">
-                  <strong>${post.barra}</strong>
-                  <small>${post.planta} · ${post.antigua}</small>
-                </div>
-                <div class="headcount-controls">
-                  ${countBoxesHtml}
-                </div>
-              </div>
-              <div class="slots-container">
-                ${slotsHtml || `<div style="font-size:12px;color:var(--muted);">Indica el número de personas para generar los huecos de asignación.</div>`}
+              <div class="hc-box">
+                <span>Camareros</span>
+                <input type="number" min="0" max="25" value="${cfg.camCount}" ${locked ? "disabled" : ""}
+                  onchange="onHeadcountChange('${post.barra}', 'cam', this.value)" />
               </div>
             </div>
-          `);
-        });
-      });
+          `;
 
-      container.innerHTML = htmlParts.join("");
+        return `
+          <div class="post-card">
+            <div class="post-top">
+              <div class="post-title-wrap">
+                <strong>${post.barra}</strong>
+                <small>${post.categoria} · Planta ${post.planta} · Zona antigua: ${post.antigua}${isVip ? (isVipKitchen ? " · Cocina VIP (desde 07:00)" : " · Entrada y salida 24h") : ""}</small>
+              </div>
+              ${controlsHtml}
+            </div>
+            <div class="slots-container">
+              ${slotsHtml || `<div style="font-size:12px;color:var(--muted);">Sin personal asignado en este puesto todavía.</div>`}
+            </div>
+          </div>
+        `;
+      }).join("");
     }
 
     function getAssignedRowsForCurrentZone() {
-      const user = state.currentUser;
-      if (!user) return [];
-
-      const isVip = isVipZoneName(user.zona);
-      const zonePosts = getPostsForZone(user.zona);
-      const postOrderMap = new Map();
-      const postCategoryMap = new Map();
-      zonePosts.forEach((p, idx) => {
-        postOrderMap.set(p.barra.toLowerCase(), idx);
-        postCategoryMap.set(p.barra.toLowerCase(), p.categoria || "");
-      });
-
-      const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
-      const defaultExit = state.schedule.end || "22:45";
+      const managerZone = state.currentUser?.zona || "";
+      const isVip = isVipZoneName(managerZone);
+      const defaultExitHHMM = state.schedule.end || "22:45";
       const rows = [];
 
-      Object.values(state.availabilities).forEach((rec) => {
-        if (!rec || !rec.disponible) return;
-        const isVirt = Boolean(rec.isVirtual || isVirtualNewSelectionId(rec.empleadoId));
-        const empKey = isVirt ? VIRTUAL_NEW_SELECTION_ID : String(rec.empleadoId);
-        const empAssignments = (state.assignmentsByEmpId[empKey] || []).filter((a) => {
-          const postZone = getPostZoneName(a.barraAsignada) || a.zona || "";
-          return String(postZone).toLowerCase() === String(user.zona).toLowerCase();
+      Object.values(state.availabilities).forEach((item) => {
+        if (!item || !item.disponible || !item.barraAsignada) return;
+        const postZone = getPostZoneName(item.barraAsignada) || item.zona || "";
+        if (!doesZoneManagerIncludeZone(managerZone, postZone)) return;
+
+        const isVirt = Boolean(item.isVirtual || isVirtualNewSelectionId(item.empleadoId));
+        const empIdStr = isVirt ? VIRTUAL_NEW_SELECTION_ID : String(item.empleadoId);
+        const empAssignments = state.assignmentsByEmpId[empIdStr] || [];
+        const matchedAssign = empAssignments.find(
+          (a) => String(a.barraAsignada).trim().toLowerCase() === String(item.barraAsignada).trim().toLowerCase()
+        );
+
+        const rolKey = normalizeRoleKey(matchedAssign?.puestoRol || item.puestoRol || "camarero");
+        const isEnc = rolKey === "encargado" || rolKey === "encargado_zona";
+        const isAza = rolKey === "azafata";
+        const horaEntrada = normalizeHHMM(matchedAssign?.horaEntrada || item.horaEntrada, isEnc ? "19:30" : "20:00");
+        const horaSalida = (isVip || isVipPostName(item.barraAsignada))
+          ? normalizeHHMM(matchedAssign?.horaSalida || item.horaSalidaCustom || defaultExitHHMM, defaultExitHHMM)
+          : defaultExitHHMM;
+
+        const horasBase = computeShiftHours(horaEntrada, horaSalida);
+        const horasExtra = sanitizeExtraHours(matchedAssign?.horasExtra ?? item.horasExtra);
+        const horasTotales = horasBase + horasExtra;
+        const tarifaHora = getRoleHourlyRate(rolKey);
+        const costeEstimado = horasTotales * tarifaHora;
+
+        rows.push({
+          convocatoriaId: matchedAssign?.convocatoriaId || item.convocatoriaId || null,
+          empleadoId: empIdStr,
+          ficha: isVirt ? "NUEVA" : (item.ficha || "—"),
+          nombre: isVirt ? "NUEVA SELECCIÓN" : (item.nombre || "—"),
+          zona: postZone,
+          barra: item.barraAsignada,
+          rolKey,
+          rolLabel: getRoleDisplayName(rolKey, isVip || isVipZoneName(postZone)),
+          isEnc,
+          isAza,
+          isVirtual: isVirt,
+          horaEntrada,
+          horaSalida,
+          horasBase,
+          horasExtra,
+          horasTotales,
+          tarifaHora,
+          costeEstimado
         });
-
-        if (empAssignments.length > 0) {
-          empAssignments.forEach((asg) => {
-            const empObj = isVirt ? VIRTUAL_NEW_SELECTION_EMPLOYEE : empById.get(empKey);
-            const split = empObj ? splitNameAndSurname(empObj.nombre) : splitNameAndSurname(rec.nombre);
-            const nombreSolo = isVirt ? "NUEVA SELECCIÓN" : (empObj?.nombreSolo || split.nombreSolo || rec.nombre);
-            const apellidos = isVirt ? "(Recurso ficticio)" : (empObj?.apellidos || split.apellidos || "");
-            const roleKey = normalizeRoleKey(asg.puestoRol || rec.puestoRol || empObj?.rol || "camarero");
-            const horaEntrada = normalizeHHMM(asg.horaEntrada, "19:30");
-            const horaSalida = isVip
-              ? normalizeHHMM(asg.horaSalida || rec.horaSalidaCustom || defaultExit, defaultExit)
-              : defaultExit;
-            const baseHoras = computeShiftHours(horaEntrada, horaSalida);
-            const extraHoras = sanitizeExtraHours(asg.horasExtra ?? rec.horasExtra);
-            const totalHoras = baseHoras + extraHoras;
-
-            rows.push({
-              convocatoriaId: asg.convocatoriaId || rec.convocatoriaId || null,
-              empleadoId: empKey,
-              ficha: isVirt ? "NUEVA" : (empObj?.ficha || rec.ficha || "—"),
-              nombre: isVirt ? "NUEVA SELECCIÓN" : (empObj?.nombre || rec.nombre),
-              nombreSolo,
-              apellidos,
-              zona: user.zona,
-              barraAsignada: asg.barraAsignada,
-              categoria: postCategoryMap.get(asg.barraAsignada.toLowerCase()) || "",
-              postOrder: postOrderMap.has(asg.barraAsignada.toLowerCase()) ? postOrderMap.get(asg.barraAsignada.toLowerCase()) : 999,
-              roleKey,
-              rolLabel: getRoleDisplayName(roleKey, isVip),
-              horaEntrada,
-              horaSalida,
-              baseHoras,
-              extraHoras,
-              totalHoras,
-              tarifaHora: getRoleHourlyRate(roleKey),
-              costeEstimado: totalHoras * getRoleHourlyRate(roleKey),
-              isVirtual: isVirt
-            });
-          });
-        } else if (rec.barraAsignada) {
-          const postZone = getPostZoneName(rec.barraAsignada) || rec.zona || "";
-          if (String(postZone).toLowerCase() !== String(user.zona).toLowerCase()) return;
-
-          const empObj = isVirt ? VIRTUAL_NEW_SELECTION_EMPLOYEE : empById.get(empKey);
-          const split = empObj ? splitNameAndSurname(empObj.nombre) : splitNameAndSurname(rec.nombre);
-          const nombreSolo = isVirt ? "NUEVA SELECCIÓN" : (empObj?.nombreSolo || split.nombreSolo || rec.nombre);
-          const apellidos = isVirt ? "(Recurso ficticio)" : (empObj?.apellidos || split.apellidos || "");
-          const roleKey = normalizeRoleKey(rec.puestoRol || empObj?.rol || "camarero");
-          const horaEntrada = normalizeHHMM(rec.horaEntrada, "19:30");
-          const horaSalida = isVip
-            ? normalizeHHMM(rec.horaSalidaCustom || defaultExit, defaultExit)
-            : defaultExit;
-          const baseHoras = computeShiftHours(horaEntrada, horaSalida);
-          const extraHoras = sanitizeExtraHours(rec.horasExtra);
-          const totalHoras = baseHoras + extraHoras;
-
-          rows.push({
-            convocatoriaId: rec.convocatoriaId || null,
-            empleadoId: empKey,
-            ficha: isVirt ? "NUEVA" : (empObj?.ficha || rec.ficha || "—"),
-            nombre: isVirt ? "NUEVA SELECCIÓN" : (empObj?.nombre || rec.nombre),
-            nombreSolo,
-            apellidos,
-            zona: user.zona,
-            barraAsignada: rec.barraAsignada,
-            categoria: postCategoryMap.get(rec.barraAsignada.toLowerCase()) || "",
-            postOrder: postOrderMap.has(rec.barraAsignada.toLowerCase()) ? postOrderMap.get(rec.barraAsignada.toLowerCase()) : 999,
-            roleKey,
-            rolLabel: getRoleDisplayName(roleKey, isVip),
-            horaEntrada,
-            horaSalida,
-            baseHoras,
-            extraHoras,
-            totalHoras,
-            tarifaHora: getRoleHourlyRate(roleKey),
-            costeEstimado: totalHoras * getRoleHourlyRate(roleKey),
-            isVirtual: isVirt
-          });
-        }
       });
 
-      const roleRank = { encargado_zona: 1, encargado: 2, azafata: 3, camarero: 4 };
+      const orderMap = new Map();
+      getPostsForZone(managerZone).forEach((p, idx) => orderMap.set(p.barra.toLowerCase(), idx));
+
       rows.sort((a, b) => {
-        if (a.postOrder !== b.postOrder) return a.postOrder - b.postOrder;
-        const rA = roleRank[a.roleKey] ?? 9;
-        const rB = roleRank[b.roleKey] ?? 9;
-        if (rA !== rB) return rA - rB;
-        return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es");
+        const oa = orderMap.has(a.barra.toLowerCase()) ? orderMap.get(a.barra.toLowerCase()) : 999;
+        const ob = orderMap.has(b.barra.toLowerCase()) ? orderMap.get(b.barra.toLowerCase()) : 999;
+        if (oa !== ob) return oa - ob;
+        if (a.isEnc !== b.isEnc) return a.isEnc ? -1 : 1;
+        return String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", { sensitivity: "base" });
       });
 
       return rows;
@@ -6275,40 +6145,37 @@
       badge.textContent = `${rows.length} ${rows.length === 1 ? "asignado" : "asignados"}`;
 
       if (!rows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:16px 0;">Aún no hay personal asignado a puestos en esta zona para este partido.</div>`;
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">Aún no hay personal asignado en esta zona para este partido.</div>`;
         return;
       }
 
-      let totalBaseHoras = 0;
-      let totalExtraHoras = 0;
-      let totalHoras = 0;
-      let totalCoste = 0;
+      let totalHorasBase = 0;
+      let totalHorasExtra = 0;
+      let totalHorasGeneral = 0;
+      let totalCosteGeneral = 0;
 
       const bodyHtml = rows.map((r) => {
-        totalBaseHoras += r.baseHoras;
-        totalExtraHoras += r.extraHoras;
-        totalHoras += r.totalHoras;
-        totalCoste += r.costeEstimado;
+        totalHorasBase += r.horasBase;
+        totalHorasExtra += r.horasExtra;
+        totalHorasGeneral += r.horasTotales;
+        totalCosteGeneral += r.costeEstimado;
 
-        const extraCell = r.extraHoras > 0
-          ? `<span class="pill-mini pill-extra">+${formatHours(r.extraHoras)}</span>`
-          : `<span style="color:var(--muted);">—</span>`;
-
-        const nameCell = r.isVirtual
-          ? `<strong>NUEVA SELECCIÓN</strong> <span class="pill-mini pill-virtual">Ficticio</span>`
-          : `<strong>${r.nombre}</strong>`;
+        const rolePillClass = r.isVirtual ? "pill-virtual" : (r.isEnc ? "pill-mini" : (r.isAza ? "pill-future" : "pill-ok"));
+        const extraCell = r.horasExtra > 0
+          ? `<span class="pill-mini pill-extra">+${formatHours(r.horasExtra)}</span>`
+          : `<span style="color:var(--muted);">0,00 h</span>`;
 
         return `
           <tr>
-            <td><strong>${r.barraAsignada}</strong></td>
-            <td>${nameCell}</td>
-            <td class="num-col">#${r.ficha}</td>
-            <td><span class="pill-mini ${r.isVirtual ? "pill-virtual" : ""}">${r.rolLabel}</span></td>
+            <td><strong>${r.barra}</strong></td>
+            <td><span class="pill-mini ${rolePillClass}">${r.rolLabel}</span></td>
+            <td><strong>#${r.ficha}</strong></td>
+            <td><strong>${r.nombre}</strong> ${r.isVirtual ? `<span class="pill-mini pill-virtual">Ficticio</span>` : ""}</td>
             <td class="num-col"><strong>${r.horaEntrada}</strong></td>
             <td class="num-col">${r.horaSalida}</td>
-            <td class="num-col">${formatHours(r.baseHoras)}</td>
+            <td class="num-col">${formatHours(r.horasBase)}</td>
             <td class="num-col">${extraCell}</td>
-            <td class="num-col"><strong>${formatHours(r.totalHoras)}</strong></td>
+            <td class="num-col"><strong>${formatHours(r.horasTotales)}</strong></td>
             <td class="num-col"><strong>${formatCurrencyEUR(r.costeEstimado)}</strong></td>
           </tr>
         `;
@@ -6319,26 +6186,26 @@
           <table class="final-sheet-table">
             <thead>
               <tr>
-                <th>Ubicación / Barra</th>
-                <th>Nombre y apellidos</th>
-                <th class="num-col">Ficha</th>
+                <th>Puesto / Ubicación</th>
                 <th>Rol</th>
+                <th>Ficha</th>
+                <th>Nombre y Apellidos</th>
                 <th class="num-col">Entrada</th>
                 <th class="num-col">Salida</th>
-                <th class="num-col">H. base</th>
-                <th class="num-col">H. extras</th>
+                <th class="num-col">Horas base</th>
+                <th class="num-col">Horas extras</th>
                 <th class="num-col">Total horas</th>
-                <th class="num-col">Coste est.</th>
+                <th class="num-col">Coste estimado</th>
               </tr>
             </thead>
             <tbody>${bodyHtml}</tbody>
             <tfoot>
               <tr>
                 <td colspan="6">TOTAL ZONA (${rows.length} ${rows.length === 1 ? "persona" : "personas"})</td>
-                <td class="num-col">${formatHours(totalBaseHoras)}</td>
-                <td class="num-col">${totalExtraHoras > 0 ? `+${formatHours(totalExtraHoras)}` : formatHours(0)}</td>
-                <td class="num-col">${formatHours(totalHoras)}</td>
-                <td class="num-col">${formatCurrencyEUR(totalCoste)}</td>
+                <td class="num-col">${formatHours(totalHorasBase)}</td>
+                <td class="num-col">+${formatHours(totalHorasExtra)}</td>
+                <td class="num-col">${formatHours(totalHorasGeneral)}</td>
+                <td class="num-col">${formatCurrencyEUR(totalCosteGeneral)}</td>
               </tr>
             </tfoot>
           </table>
@@ -6346,76 +6213,205 @@
       `;
     }
 
+    function onExtraHoursInputChange(empleadoId, rawVal, barraAsignada = "") {
+      if (isActiveMatchLocked()) return;
+      const sanitized = sanitizeExtraHours(rawVal);
+      const rec = state.availabilities[String(empleadoId)];
+      if (rec) {
+        rec.horasExtra = sanitized;
+      }
+      if (barraAsignada && state.assignmentsByEmpId[String(empleadoId)]) {
+        const matchAsg = state.assignmentsByEmpId[String(empleadoId)].find(
+          (a) => String(a.barraAsignada).trim().toLowerCase() === String(barraAsignada).trim().toLowerCase()
+        );
+        if (matchAsg) {
+          matchAsg.horasExtra = sanitized;
+        }
+      }
+      updateExtrasSummaryOnly();
+    }
+
+    function updateExtrasSummaryOnly() {
+      const rows = getAssignedRowsForCurrentZone();
+      const totalExtra = rows.reduce((acc, r) => acc + r.horasExtra, 0);
+      const badge = document.getElementById("extrasTotalBadge");
+      if (badge) {
+        badge.textContent = `+${formatHours(totalExtra)} extras`;
+      }
+    }
+
+    async function saveSingleExtraHour(empleadoId, barraAsignada = "") {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar ni modificar horas extras.", "warn");
+        return;
+      }
+      const matchCode = getMatchCode();
+      const inputEl = document.getElementById(`extraInput_${empleadoId}`);
+      const sanitized = sanitizeExtraHours(inputEl ? inputEl.value : (state.availabilities[String(empleadoId)]?.horasExtra || 0));
+      if (inputEl) inputEl.value = sanitized.toFixed(2);
+
+      const rec = state.availabilities[String(empleadoId)];
+      if (rec) rec.horasExtra = sanitized;
+
+      const empAsgs = state.assignmentsByEmpId[String(empleadoId)] || [];
+      const targetAsg = barraAsignada
+        ? empAsgs.find((a) => String(a.barraAsignada).trim().toLowerCase() === String(barraAsignada).trim().toLowerCase())
+        : empAsgs[0];
+      if (targetAsg) {
+        targetAsg.horasExtra = sanitized;
+      }
+
+      const targetConvId = targetAsg?.convocatoriaId || rec?.convocatoriaId || null;
+      if (targetConvId) {
+        const { error } = await sbClient
+          .from("convocatorias")
+          .update({ horas_extra: sanitized })
+          .eq("id", targetConvId);
+
+        if (error) {
+          showBanner(
+            "extrasMsg",
+            `Error guardando horas extras en Supabase (${error.message}). Asegúrate de que existe la columna numérica "horas_extra" en "convocatorias".`,
+            "err"
+          );
+          return;
+        }
+      } else {
+        const { error } = await sbClient
+          .from("convocatorias")
+          .update({ horas_extra: sanitized })
+          .eq("partido_id", matchCode)
+          .eq("empleado_id", empleadoId);
+
+        if (error) {
+          showBanner("extrasMsg", `Error guardando horas extras en Supabase: ${error.message}`, "err");
+          return;
+        }
+      }
+
+      renderExtrasSheet();
+      showBanner("extrasMsg", `Horas extras (+${formatHours(sanitized)}) guardadas para ${rec?.nombre || "empleado"}.`, "ok");
+    }
+
+    async function saveAllExtraHours() {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar ni modificar horas extras.", "warn");
+        return;
+      }
+      const matchCode = getMatchCode();
+      const rows = getAssignedRowsForCurrentZone();
+      if (!rows.length) {
+        showBanner("extrasMsg", "No hay personal convocado en esta zona para guardar horas extras.", "warn");
+        return;
+      }
+
+      const btn = document.getElementById("saveAllExtrasBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Guardando...";
+      }
+
+      let hadError = false;
+      let lastErrMsg = "";
+
+      for (const r of rows) {
+        const inputEl = document.getElementById(`extraInput_${r.empleadoId}`);
+        const sanitized = sanitizeExtraHours(inputEl ? inputEl.value : r.horasExtra);
+        if (inputEl) inputEl.value = sanitized.toFixed(2);
+        if (state.availabilities[r.empleadoId]) {
+          state.availabilities[r.empleadoId].horasExtra = sanitized;
+        }
+        if (state.assignmentsByEmpId[r.empleadoId]) {
+          state.assignmentsByEmpId[r.empleadoId].forEach((a) => {
+            if (!r.barra || String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase()) {
+              a.horasExtra = sanitized;
+            }
+          });
+        }
+
+        const query = r.convocatoriaId
+          ? sbClient.from("convocatorias").update({ horas_extra: sanitized }).eq("id", r.convocatoriaId)
+          : sbClient.from("convocatorias").update({ horas_extra: sanitized }).eq("partido_id", matchCode).eq("empleado_id", r.empleadoId);
+
+        const { error } = await query;
+        if (error) {
+          hadError = true;
+          lastErrMsg = error.message;
+        }
+      }
+
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Guardar todas las extras";
+      }
+
+      renderExtrasSheet();
+
+      if (hadError) {
+        showBanner(
+          "extrasMsg",
+          `Algunas horas extras no pudieron persistirse en Supabase (${lastErrMsg}). Revisa la columna "horas_extra" en "convocatorias".`,
+          "err"
+        );
+        return;
+      }
+
+      showBanner("extrasMsg", "Todas las horas extras de la zona se han guardado correctamente.", "ok");
+    }
+
     function renderExtrasSheet() {
       const wrap = document.getElementById("extrasSheetTableWrap");
-      const totalBadge = document.getElementById("extrasTotalBadge");
-      const saveAllBtn = document.getElementById("saveAllExtrasBtn");
+      const badge = document.getElementById("extrasTotalBadge");
       const lockedBanner = document.getElementById("extrasLockedBanner");
+      const saveAllBtn = document.getElementById("saveAllExtrasBtn");
       const locked = isActiveMatchLocked();
       const rows = getAssignedRowsForCurrentZone();
 
       if (lockedBanner) lockedBanner.classList.toggle("hidden", !locked);
+      const addQuarterBtn = document.getElementById("addQuarterExtrasBtn");
+      if (addQuarterBtn) addQuarterBtn.disabled = locked;
       if (saveAllBtn) saveAllBtn.disabled = locked;
 
-      let sumExtras = 0;
-      rows.forEach((r) => { sumExtras += r.extraHoras; });
-      totalBadge.textContent = `${formatHours(sumExtras)} extras`;
+      const totalExtra = rows.reduce((acc, r) => acc + r.horasExtra, 0);
+      badge.textContent = `+${formatHours(totalExtra)} extras`;
 
       if (!rows.length) {
-        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:16px 0;">No hay personal convocado en esta zona para registrar horas extras.</div>`;
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">No hay personal convocado en esta zona para registrar horas extras.</div>`;
         return;
       }
 
-      const bodyHtml = rows.map((r, idx) => {
-        const newTotalHoras = r.baseHoras + r.extraHoras;
-        const newCoste = newTotalHoras * r.tarifaHora;
-        const nameCell = r.isVirtual
-          ? `<strong>NUEVA SELECCIÓN</strong> <span class="pill-mini pill-virtual">Ficticio</span>`
-          : `<strong>${r.nombre}</strong>`;
-
-        return `
-          <tr>
-            <td><strong>${r.barraAsignada}</strong></td>
-            <td>${nameCell} <span style="color:var(--muted);font-size:11px;">(#${r.ficha})</span></td>
-            <td><span class="pill-mini ${r.isVirtual ? "pill-virtual" : ""}">${r.rolLabel}</span></td>
-            <td class="num-col">${r.horaEntrada} - ${r.horaSalida}</td>
-            <td class="num-col">${formatHours(r.baseHoras)}</td>
-            <td class="num-col">
-              <input
-                id="extraInput_${idx}"
-                class="extra-input"
-                type="number"
-                step="0.25"
-                min="0"
-                max="24"
-                value="${r.extraHoras.toFixed(2)}"
-                ${locked ? "disabled" : ""}
-                onchange="onExtraHoursInputChange(${idx}, this.value)"
-              />
-            </td>
-            <td class="num-col"><strong id="extraRowTotal_${idx}">${formatHours(newTotalHoras)}</strong></td>
-            <td class="num-col"><strong id="extraRowCost_${idx}">${formatCurrencyEUR(newCoste)}</strong></td>
-            <td class="num-col">
-              <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="saveSingleExtraRow(${idx})">Guardar</button>
-            </td>
-          </tr>
-        `;
-      }).join("");
+      const bodyHtml = rows.map((r) => `
+        <tr>
+          <td><strong>#${r.ficha}</strong></td>
+          <td><strong>${r.nombre}</strong></td>
+          <td><strong>${r.barra}</strong> <span style="color:var(--muted);font-size:11px;">(${r.rolLabel})</span></td>
+          <td class="num-col">${r.horaEntrada} - ${r.horaSalida}</td>
+          <td class="num-col">${formatHours(r.horasBase)}</td>
+          <td class="num-col">
+            <input id="extraInput_${r.empleadoId}" class="extra-input" type="number" step="0.25" min="0" max="24"
+              value="${r.horasExtra.toFixed(2)}" ${locked ? "disabled" : ""}
+              onchange="onExtraHoursInputChange('${r.empleadoId}', this.value, '${r.barra}')" />
+          </td>
+          <td class="num-col"><strong>${formatHours(r.horasTotales)}</strong></td>
+          <td style="text-align:right;">
+            <button class="save-slot-btn" type="button" ${locked ? "disabled" : ""} onclick="saveSingleExtraHour('${r.empleadoId}', '${r.barra}')">Guardar</button>
+          </td>
+        </tr>
+      `).join("");
 
       wrap.innerHTML = `
         <div class="table-scroll">
           <table class="final-sheet-table">
             <thead>
               <tr>
-                <th>Ubicación / Barra</th>
-                <th>Empleado</th>
-                <th>Rol</th>
+                <th>Ficha</th>
+                <th>Nombre y Apellidos</th>
+                <th>Puesto / Rol</th>
                 <th class="num-col">Tramo base</th>
-                <th class="num-col">H. base</th>
-                <th class="num-col">H. extras</th>
+                <th class="num-col">Horas base</th>
+                <th class="num-col">Extras (h)</th>
                 <th class="num-col">Total horas</th>
-                <th class="num-col">Coste est.</th>
-                <th class="num-col">Acción</th>
+                <th style="text-align:right;">Acción</th>
               </tr>
             </thead>
             <tbody>${bodyHtml}</tbody>
@@ -6424,193 +6420,45 @@
       `;
     }
 
-    function onExtraHoursInputChange(rowIndex, rawValue) {
-      if (isActiveMatchLocked()) {
-        renderExtrasSheet();
-        return;
-      }
-      const rows = getAssignedRowsForCurrentZone();
-      const row = rows[rowIndex];
-      if (!row) return;
-
-      const cleanExtra = sanitizeExtraHours(rawValue);
-      const inputEl = document.getElementById(`extraInput_${rowIndex}`);
-      if (inputEl) inputEl.value = cleanExtra.toFixed(2);
-
-      const totalEl = document.getElementById(`extraRowTotal_${rowIndex}`);
-      const costEl = document.getElementById(`extraRowCost_${rowIndex}`);
-      const nextTotalH = row.baseHoras + cleanExtra;
-      if (totalEl) totalEl.textContent = formatHours(nextTotalH);
-      if (costEl) costEl.textContent = formatCurrencyEUR(nextTotalH * row.tarifaHora);
-    }
-
-    async function persistExtraHoursForRow(row, cleanExtra) {
-      const matchCode = getMatchCode();
-      const empIdStr = String(row.empleadoId);
-
-      if (row.isVirtual || isVirtualNewSelectionId(empIdStr)) {
-        if (row.convocatoriaId && !String(row.convocatoriaId).startsWith("virt_")) {
-          const { error } = await sbClient
-            .from("convocatorias")
-            .update({ horas_extra: cleanExtra })
-            .eq("id", row.convocatoriaId);
-          if (error) return error;
-        }
-        Object.values(state.availabilities).forEach((rec) => {
-          if (rec && rec.isVirtual && String(rec.convocatoriaId) === String(row.convocatoriaId)) {
-            rec.horasExtra = cleanExtra;
-          }
-        });
-        if (state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID]) {
-          state.assignmentsByEmpId[VIRTUAL_NEW_SELECTION_ID].forEach((a) => {
-            if (String(a.convocatoriaId) === String(row.convocatoriaId)) {
-              a.horasExtra = cleanExtra;
-            }
-          });
-        }
-        return null;
-      }
-
-      if (row.convocatoriaId) {
-        const { error } = await sbClient
-          .from("convocatorias")
-          .update({ horas_extra: cleanExtra })
-          .eq("id", row.convocatoriaId);
-        if (error) return error;
-      } else {
-        const { error } = await sbClient
-          .from("convocatorias")
-          .update({ horas_extra: cleanExtra })
-          .eq("partido_id", matchCode)
-          .eq("empleado_id", empIdStr)
-          .eq("barra_asignada", row.barraAsignada);
-        if (error) return error;
-      }
-
-      if (state.availabilities[empIdStr]) {
-        state.availabilities[empIdStr].horasExtra = cleanExtra;
-      }
-      if (state.assignmentsByEmpId[empIdStr]) {
-        state.assignmentsByEmpId[empIdStr].forEach((a) => {
-          if (String(a.barraAsignada).trim().toLowerCase() === String(row.barraAsignada).trim().toLowerCase()) {
-            a.horasExtra = cleanExtra;
-          }
-        });
-      }
-
-      return null;
-    }
-
-    async function saveSingleExtraRow(rowIndex) {
-      if (isActiveMatchLocked()) {
-        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar horas extras.", "warn");
-        renderExtrasSheet();
-        return;
-      }
-      const rows = getAssignedRowsForCurrentZone();
-      const row = rows[rowIndex];
-      if (!row) return;
-
-      const inputEl = document.getElementById(`extraInput_${rowIndex}`);
-      const cleanExtra = sanitizeExtraHours(inputEl ? inputEl.value : row.extraHoras);
-
-      const err = await persistExtraHoursForRow(row, cleanExtra);
-      if (err) {
-        showBanner("extrasMsg", `Error guardando horas extras de ${row.nombre}: ${err.message}`, "err");
-        return;
-      }
-
-      renderExtrasSheet();
-      showBanner("extrasMsg", `Horas extras guardadas para ${row.nombre}: +${formatHours(cleanExtra)}.`, "ok");
-    }
-
-    async function saveAllExtraHours() {
-      if (isActiveMatchLocked()) {
-        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden cargar horas extras.", "warn");
-        renderExtrasSheet();
-        return;
-      }
-      const rows = getAssignedRowsForCurrentZone();
-      if (!rows.length) return;
-
-      for (let i = 0; i < rows.length; i++) {
-        const inputEl = document.getElementById(`extraInput_${i}`);
-        const cleanExtra = sanitizeExtraHours(inputEl ? inputEl.value : rows[i].extraHoras);
-        const err = await persistExtraHoursForRow(rows[i], cleanExtra);
-        if (err) {
-          showBanner("extrasMsg", `Error guardando en fila ${i + 1} (${rows[i].nombre}): ${err.message}`, "err");
-          return;
-        }
-      }
-
-      renderExtrasSheet();
-      showBanner("extrasMsg", "Todas las horas extras de la zona se han guardado correctamente.", "ok");
-    }
-
     function renderSignSheet() {
       const wrap = document.getElementById("signSheetTableWrap");
       const badge = document.getElementById("signAssignedCountBadge");
       const rows = getAssignedRowsForCurrentZone();
-      const matchObj = state.activeMatch || DEFAULT_MATCHES[0];
-      const matchTitle = matchObj.partido || "Partido";
-      const matchDate = formatDisplayDate(matchObj);
-      const zonaTitle = state.currentUser?.zona || "Zona";
 
       badge.textContent = `${rows.length} ${rows.length === 1 ? "asignado" : "asignados"}`;
 
-      const headerBlockHtml = `
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:10px;padding-bottom:8px;border-bottom:1.5px solid #d1d5db;">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#111827;">${matchTitle}</div>
-            <div style="font-size:12px;color:#4b5563;margin-top:2px;">Fecha: <strong>${matchDate}</strong> · Zona: <strong>${zonaTitle}</strong></div>
-          </div>
-          <div style="font-size:12px;color:#374151;font-weight:700;">
-            Total convocados: ${rows.length}
-          </div>
-        </div>
-      `;
-
       if (!rows.length) {
-        wrap.innerHTML = `${headerBlockHtml}<div style="font-size:13px;color:var(--muted);padding:16px 0;">No hay personal convocado en esta zona para generar la hoja de firma.</div>`;
+        wrap.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:14px 0;">No hay personal convocado en esta zona para generar la hoja de firma.</div>`;
         return;
       }
 
-      const bodyHtml = rows.map((r) => {
-        const displayNombre = r.isVirtual ? "NUEVA SELECCIÓN" : (r.nombreSolo || r.nombre);
-        const displayApellidos = r.isVirtual ? "(Recurso ficticio)" : (r.apellidos || "—");
-        const displayZona = r.categoria || r.barraAsignada || r.zona;
-
-        return `
-          <tr>
-            <td class="center-col"><strong>${r.ficha}</strong></td>
-            <td><strong>${displayNombre}</strong></td>
-            <td>${displayApellidos}</td>
-            <td>${displayZona}</td>
-            <td>${r.rolLabel}</td>
-            <td class="center-col"><strong>${r.horaEntrada}</strong></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><span class="write-box"></span></td>
-            <td class="center-col"><span class="sign-box"></span></td>
-          </tr>
-        `;
-      }).join("");
+      const bodyHtml = rows.map((r) => `
+        <tr>
+          <td><strong>#${r.ficha}</strong></td>
+          <td><strong>${r.nombre}</strong></td>
+          <td><strong>${r.barra}</strong></td>
+          <td>${r.rolLabel}</td>
+          <td class="center-col"><strong>${r.horaEntrada}</strong></td>
+          <td class="center-col"><span class="write-box"></span></td>
+          <td class="center-col"><span class="write-box"></span></td>
+          <td class="center-col"><span class="write-box"></span></td>
+          <td class="center-col"><span class="sign-box"></span></td>
+        </tr>
+      `).join("");
 
       wrap.innerHTML = `
-        ${headerBlockHtml}
         <div class="table-scroll">
           <table class="sign-sheet-table">
             <thead>
               <tr>
-                <th class="center-col">Nº Ficha</th>
-                <th>Nombre</th>
-                <th>Apellidos</th>
-                <th>Zona / Puesto</th>
+                <th>Ficha</th>
+                <th>Nombre y Apellidos</th>
+                <th>Puesto</th>
                 <th>Rol</th>
-                <th class="center-col">H. Entrada</th>
-                <th class="center-col">H. Real Ent.</th>
-                <th class="center-col">H. Salida</th>
-                <th class="center-col">H. Extras</th>
+                <th class="center-col">Hora convocada</th>
+                <th class="center-col">Hora entrada</th>
+                <th class="center-col">Hora salida</th>
+                <th class="center-col">Horas extras</th>
                 <th class="center-col">Firma</th>
               </tr>
             </thead>
@@ -6621,12 +6469,102 @@
     }
 
     function renderZoneWorkspace() {
+      applyZoneLockState();
       renderVisibilityControl();
       renderFinishedZoneControl();
       renderDropAlerts();
       renderRespondedTable();
       renderPendingSection();
       renderPostsAssembly();
+    }
+
+
+    function exportCurrentZoneSheetCSV(sheetType = "final") {
+      const rows = getAssignedRowsForCurrentZone();
+      const match = state.activeMatch || DEFAULT_MATCHES[0];
+      const zona = state.currentUser?.zona || "Zona";
+
+      if (!rows.length) {
+        const bannerId = sheetType === "extras" ? "extrasMsg" : "encMsg";
+        showBanner(bannerId, "No hay filas convocadas en esta zona para exportar.", "warn");
+        return;
+      }
+
+      const escapeCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      let headers = [];
+      let lines = [];
+
+      if (sheetType === "extras") {
+        headers = ["Partido", "Codigo", "Zona", "Ficha", "Nombre", "Puesto", "Rol", "Hora Entrada", "Hora Salida", "Horas Base", "Horas Extras", "Total Horas", "Coste Estimado EUR"];
+        lines = rows.map((r) => [
+          match.partido,
+          match.codigo,
+          r.zona,
+          r.ficha,
+          r.nombre,
+          r.barra,
+          r.rolLabel,
+          r.horaEntrada,
+          r.horaSalida,
+          r.horasBase.toFixed(2).replace(".", ","),
+          r.horasExtra.toFixed(2).replace(".", ","),
+          r.horasTotales.toFixed(2).replace(".", ","),
+          r.costeEstimado.toFixed(2).replace(".", ",")
+        ]);
+      } else {
+        headers = ["Partido", "Codigo", "Zona", "Ficha", "Nombre", "Puesto", "Rol", "Hora Convocada", "Hora Entrada", "Hora Salida", "Horas Extras", "Firma"];
+        lines = rows.map((r) => [
+          match.partido,
+          match.codigo,
+          r.zona,
+          r.ficha,
+          r.nombre,
+          r.barra,
+          r.rolLabel,
+          r.horaEntrada,
+          "",
+          "",
+          r.horasExtra > 0 ? r.horasExtra.toFixed(2).replace(".", ",") : "",
+          ""
+        ]);
+      }
+
+      const csvContent = "\uFEFF" + [headers, ...lines].map((row) => row.map(escapeCsv).join(";")).join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const safeZone = zona.toLowerCase().replace(/\s+/g, "_");
+      link.href = url;
+      link.download = `sevilla_fc_${match.codigo}_${safeZone}_${sheetType}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    function addExtraQuarterToAll(deltaHours = 0.25) {
+      if (isActiveMatchLocked()) {
+        showBanner("extrasMsg", "Este partido está bloqueado: no se pueden modificar horas extras.", "warn");
+        return;
+      }
+      const rows = getAssignedRowsForCurrentZone();
+      rows.forEach((r) => {
+        const nextVal = sanitizeExtraHours((r.horasExtra || 0) + deltaHours);
+        if (state.availabilities[r.empleadoId]) {
+          state.availabilities[r.empleadoId].horasExtra = nextVal;
+        }
+        if (state.assignmentsByEmpId[r.empleadoId]) {
+          state.assignmentsByEmpId[r.empleadoId].forEach((a) => {
+            if (!r.barra || String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase()) {
+              a.horasExtra = nextVal;
+            }
+          });
+        }
+        const inputEl = document.getElementById(`extraInput_${r.empleadoId}`);
+        if (inputEl) inputEl.value = nextVal.toFixed(2);
+      });
+      renderExtrasSheet();
+      showBanner("extrasMsg", `Aplicado ajuste de +${deltaHours.toFixed(2).replace(".", ",")} h a la zona. Pulsa "Guardar todas las extras" para persistir.`, "ok");
     }
 
     init();
