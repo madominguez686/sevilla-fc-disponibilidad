@@ -5553,12 +5553,24 @@
 
     function getAvailableEmployees() {
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
-      return Object.values(state.availabilities).filter((item) => {
+      const list = Object.values(state.availabilities).filter((item) => {
         if (!item || !item.disponible || item.isVirtual || isVirtualNewSelectionId(item.empleadoId)) return false;
         const emp = empById.get(String(item.empleadoId));
         if (emp && (!isEmployeeActive(emp) || isNuevaSeleccionEmployeeRecord(emp))) return false;
         return true;
       });
+
+      list.unshift({
+        empleadoId: VIRTUAL_NEW_SELECTION_ID,
+        ficha: "NUEVA",
+        nombre: "NUEVA SELECCIÓN",
+        zona: "Multi-asignable",
+        rol: "camarero",
+        margen: "Recurso ficticio · Selección múltiple",
+        isVirtual: true
+      });
+
+      return list;
     }
 
     function getAssignedEmployeeIdsInPost(barra, excludeSlotIndex = -1) {
