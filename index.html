@@ -2109,6 +2109,18 @@
         return existingEmp.id;
       }
 
+      const { data: existingByFicha } = await sbClient
+        .from("empleados")
+        .select("*")
+        .eq("numero_ficha", "NUEVA")
+        .limit(1)
+        .maybeSingle();
+
+      if (existingByFicha?.id) {
+        VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = existingByFicha.id;
+        return existingByFicha.id;
+      }
+
       const candidatePayloads = [
         {
           numero_ficha: "NUEVA",
@@ -2127,11 +2139,19 @@
           zona_asignada: "Multi-asignable",
           rol: "camarero",
           email: NUEVA_SELECCION_EMAIL
+        },
+        {
+          numero_ficha: "NUEVA",
+          nombre_mostrar: "NUEVA SELECCIÓN",
+          zona_asignada: "Preferencia",
+          rol: "camarero",
+          email: NUEVA_SELECCION_EMAIL
         }
       ];
 
+      let lastInsertError = null;
       for (const p of candidatePayloads) {
-        const { data: createdEmp } = await sbClient
+        const { data: createdEmp, error: insErr } = await sbClient
           .from("empleados")
           .insert(p)
           .select()
@@ -2140,11 +2160,26 @@
           VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = createdEmp.id;
           return createdEmp.id;
         }
+        if (insErr) lastInsertError = insErr;
       }
 
-      const fallbackUuid = getDeterministicVirtualUuid();
-      VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = fallbackUuid;
-      return fallbackUuid;
+      // Si RLS impide insertar en empleados desde el cliente, reutilizar una fila válida existente (ej. el propio usuario activo)
+      // identificándola por margen_horas = "NUEVA SELECCIÓN" en convocatorias para cumplir la FK convocatorias_empleado_id_fkey
+      if (state.currentUser?.id && !String(state.currentUser.id).startsWith("local_")) {
+        return state.currentUser.id;
+      }
+
+      const anyRealEmp = (state.allEmployees || []).find(
+        (e) => e.id && !String(e.id).startsWith("local_") && !isVirtualNewSelectionId(e.id)
+      );
+      if (anyRealEmp?.id) {
+        return anyRealEmp.id;
+      }
+
+      if (lastInsertError) {
+        console.warn("No se pudo crear empleado NUEVA SELECCIÓN:", lastInsertError.message);
+      }
+      return null;
     }
 
     function getDeterministicVirtualUuid() {
@@ -3748,6 +3783,10 @@
 
     function isVirtualConvRow(row) {
       if (!row) return false;
+      const margen = String(row.margen_horas || "").trim().toLowerCase();
+      if (margen.includes("nueva selección") || margen.includes("nueva seleccion")) {
+        return true;
+      }
       if (
         VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId &&
         row.empleado_id &&
@@ -3756,14 +3795,11 @@
         return true;
       }
       if (!row.empleado_id || isVirtualNewSelectionId(row.empleado_id)) {
-        const margen = String(row.margen_horas || "").toLowerCase();
-        if (Boolean(row.barra_asignada) && (margen.includes("nueva selección") || margen.includes("nueva seleccion") || !row.empleado_id)) {
+        if (Boolean(row.barra_asignada)) {
           return true;
         }
       }
-      if (isVirtualNewSelectionId(row.empleado_id)) return true;
-      const margen = String(row.margen_horas || "").toLowerCase();
-      return margen.includes("nueva selección") || margen.includes("nueva seleccion");
+      return isVirtualNewSelectionId(row.empleado_id);
     }
 
     function getVirtualRowKey(row, idx = 0) {
@@ -4391,7 +4427,7 @@
         }
 
         const userRows = user.id
-          ? matchRows.filter((r) => r.empleado_id && String(r.empleado_id) === String(user.id))
+          ? matchRows.filter((r) => !isVirtualConvRow(r) && r.empleado_id && String(r.empleado_id) === String(user.id))
           : [];
 
         const availRow = userRows.find((r) => !r.barra_asignada) || userRows[0] || null;
@@ -5491,6 +5527,28 @@
       renderPostsAssembly();
     }
 
+    function checkVipSlotOverlapWarning(barra, slotIndex) {
+      const isVip = isVipZoneName(state.currentUser?.zona);
+      if (!isVip) return;
+      const cfg = ensurePostConfig(barra);
+      const slot = cfg.slots[slotIndex];
+      if (!slot || !slot.empleadoId || isVirtualNewSelectionId(slot.empleadoId)) return;
+
+      const isVipKitchen = isVipKitchenPost(barra);
+      const horaLimpia = normalizeHHMM(slot.hora, isVipKitchen ? "16:00" : "19:30");
+      const horaSalidaLimpia = normalizeHHMM(slot.horaSalida, state.schedule.end || "22:45");
+      const overlap = getAnyConvocatoriaOverlap(slot.empleadoId, horaLimpia, horaSalidaLimpia, barra);
+      if (overlap) {
+        const empObj = state.availabilities[String(slot.empleadoId)];
+        const nombreEmp = empObj?.nombre || "El empleado";
+        showBanner(
+          "encMsg",
+          `AVISO DE SOLAPAMIENTO (Zonas VIP): ${nombreEmp} ya ha sido convocado en ${overlap.barra} (${overlap.zona}) de ${overlap.horaEntrada} a ${overlap.horaSalida}, que se solapa con ${horaLimpia} - ${horaSalidaLimpia}.`,
+          "warn"
+        );
+      }
+    }
+
     function onSlotEmployeeChange(barra, slotIndex, empleadoId) {
       if (isActiveMatchLocked()) return;
       const cfg = ensurePostConfig(barra);
@@ -5501,6 +5559,7 @@
         cfg.slots[slotIndex].huecoLibre = false;
       }
       renderPostsAssembly();
+      checkVipSlotOverlapWarning(barra, slotIndex);
     }
 
     function onSlotHourChange(barra, slotIndex, hora) {
@@ -5509,6 +5568,7 @@
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].hora = normalizeHHMM(hora, "19:30");
       renderPostsAssembly();
+      checkVipSlotOverlapWarning(barra, slotIndex);
     }
 
     function onSlotExitHourChange(barra, slotIndex, horaSalida) {
@@ -5517,6 +5577,7 @@
       if (!cfg.slots[slotIndex]) return;
       cfg.slots[slotIndex].horaSalida = normalizeHHMM(horaSalida, state.schedule.end || "22:45");
       renderPostsAssembly();
+      checkVipSlotOverlapWarning(barra, slotIndex);
     }
 
     async function clearPostSlot(barra, slotIndex) {
@@ -5779,15 +5840,32 @@
       }
 
       const overlap = getAnyConvocatoriaOverlap(slot.empleadoId, horaLimpia, horaSalidaLimpia, barra);
-      if (overlap) {
-        const empObjOverlap = state.availabilities[String(slot.empleadoId)];
-        const nombreEmpOv = empObjOverlap?.nombre || "El empleado";
-        showBanner(
-          "encMsg",
-          `${nombreEmpOv} ya está asignado en ${overlap.barra} (${overlap.zona}) de ${overlap.horaEntrada} a ${overlap.horaSalida}, que se solapa con ${horaLimpia}-${horaSalidaLimpia}. Cambia la hora para asignar en dos zonas sin solapamiento.`,
-          "warn"
+      if (!isVip) {
+        const mgrZone = state.currentUser?.zona || "";
+        const sameZoneAssign = (state.assignmentsByEmpId[String(slot.empleadoId)] || []).find(
+          (a) =>
+            String(a.barraAsignada).trim().toLowerCase() !== barra.trim().toLowerCase() &&
+            String(a.zona || "").trim().toLowerCase() === String(mgrZone).trim().toLowerCase()
         );
-        return;
+        if (sameZoneAssign) {
+          const empObjDup = state.availabilities[String(slot.empleadoId)];
+          showBanner(
+            "encMsg",
+            `${empObjDup?.nombre || "Esta persona"} ya está asignada en ${sameZoneAssign.barraAsignada} y no puede cubrir dos puestos en ${mgrZone}.`,
+            "warn"
+          );
+          return;
+        }
+        if (overlap) {
+          const empObjOverlap = state.availabilities[String(slot.empleadoId)];
+          const nombreEmpOv = empObjOverlap?.nombre || "El empleado";
+          showBanner(
+            "encMsg",
+            `${nombreEmpOv} ya está asignado en ${overlap.barra} (${overlap.zona}) de ${overlap.horaEntrada} a ${overlap.horaSalida}, que se solapa con ${horaLimpia}-${horaSalidaLimpia}.`,
+            "warn"
+          );
+          return;
+        }
       }
 
       const empObj = state.availabilities[String(slot.empleadoId)];
@@ -5922,15 +6000,30 @@
       renderRespondedTable();
       const rolLabel = getRoleDisplayName(normalizeRoleKey(slot.rol), isVip);
       const timeLabel = isVip ? `${horaLimpia} - ${horaSalidaLimpia}` : horaLimpia;
-      showBanner("encMsg", `Guardado ${empObj.nombre} en ${barra} (${rolLabel} · ${timeLabel}).`, "ok");
+      if (isVip && overlap) {
+        showBanner(
+          "encMsg",
+          `Guardado ${empObj.nombre} en ${barra} (${rolLabel} · ${timeLabel}). AVISO DE SOLAPAMIENTO: también está convocado en ${overlap.barra} (${overlap.zona}) de ${overlap.horaEntrada} a ${overlap.horaSalida}.`,
+          "warn"
+        );
+      } else {
+        showBanner("encMsg", `Guardado ${empObj.nombre} en ${barra} (${rolLabel} · ${timeLabel}).`, "ok");
+      }
     }
 
     function renderPostsAssembly() {
       const container = document.getElementById("postsAssemblyList");
       const locked = isActiveMatchLocked();
-      const isVip = isVipZoneName(state.currentUser?.zona);
-      const posts = getPostsForZone(state.currentUser?.zona);
-      const allAvailable = isVip ? getVipCandidatePool() : getAvailableEmployees();
+      const mgrZone = state.currentUser?.zona || "";
+      const isVip = isVipZoneName(mgrZone);
+      const posts = getPostsForZone(mgrZone);
+      const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
+      const allAvailable = isVip
+        ? getVipCandidatePool()
+        : getAvailableEmployees().filter((emp) => {
+            const empObj = empById.get(String(emp.empleadoId)) || emp;
+            return doesZoneManagerIncludeZone(mgrZone, empObj.zona);
+          });
 
       container.innerHTML = posts.map((post) => {
         const cfg = ensurePostConfig(post.barra);
@@ -5965,9 +6058,19 @@
             .join("");
 
           const slotIsVirtual = Boolean(slot.isVirtual || isVirtualNewSelectionId(slot.empleadoId));
+          const assignedElsewhereInZone = !isVip ? getAssignedEmployeeIds(post.barra, idx) : new Set();
+
           const empOptionsList = isVip
             ? getVipCandidatePool(post.barra, idx)
-            : allAvailable;
+            : allAvailable.filter((emp) => {
+                const empIdStr = String(emp.empleadoId);
+                if (!slotIsVirtual && String(slot.empleadoId) === empIdStr) return true;
+                if (assignedElsewhereInZone.has(empIdStr)) return false;
+                const alreadyInCurrentZoneDb = (state.assignmentsByEmpId[empIdStr] || []).some(
+                  (a) => String(a.zona || "").trim().toLowerCase() === String(mgrZone).trim().toLowerCase()
+                );
+                return !alreadyInCurrentZoneDb;
+              });
 
           const empOpts = [
             `<option value="">${isFree ? "-- Hueco libre por baja (asignar) --" : "-- Seleccionar disponible --"}</option>`,
