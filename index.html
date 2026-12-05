@@ -2952,6 +2952,7 @@
       }
 
       const insertPayload = {
+        codigo_empleado: fichaFinal,
         numero_ficha: fichaFinal,
         nombre_mostrar: fullNombre,
         nombre: fullNombre,
@@ -2972,6 +2973,7 @@
 
       if (error) {
         const fallbackPayload = {
+          codigo_empleado: fichaFinal,
           numero_ficha: fichaFinal,
           nombre_mostrar: fullNombre,
           zona_asignada: zona,
