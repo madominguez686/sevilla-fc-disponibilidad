@@ -5597,13 +5597,33 @@
 
       if (wasVirtual) {
         if (slot.convocatoriaId && !String(slot.convocatoriaId).startsWith("virt_")) {
-          const { error } = await sbClient
+          let { error } = await sbClient
             .from("convocatorias")
             .delete()
             .eq("id", slot.convocatoriaId);
+
           if (error) {
-            showBanner("encMsg", `Error al limpiar la línea de NUEVA SELECCIÓN en ${barra}: ${error.message}`, "err");
-            return;
+            const fallbackClear = {
+              barra_asignada: null,
+              hora_entrada: null,
+              puesto_rol: null,
+              disponible: false,
+              margen_horas: null,
+              baja_tras_convocatoria: false,
+              puesto_baja: null
+            };
+            if (isVip) {
+              fallbackClear.hora_salida = null;
+            }
+            const { error: updErr } = await sbClient
+              .from("convocatorias")
+              .update(fallbackClear)
+              .eq("id", slot.convocatoriaId);
+
+            if (updErr) {
+              showBanner("encMsg", `Error al limpiar la línea de NUEVA SELECCIÓN en ${barra}: ${updErr.message}`, "err");
+              return;
+            }
           }
         }
         Object.keys(state.availabilities).forEach((k) => {
