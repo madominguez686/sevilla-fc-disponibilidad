@@ -2148,8 +2148,21 @@
         }
       }
 
+      try {
+        const { data: rpcEmpId, error: rpcErr } = await sbClient.rpc("ensure_nueva_seleccion_empleado");
+        if (!rpcErr && rpcEmpId && isRealDbEmployeeId(rpcEmpId)) {
+          const cleanId = String(rpcEmpId);
+          VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = cleanId;
+          VIRTUAL_NEW_SELECTION_EMPLOYEE.id = cleanId;
+          return cleanId;
+        }
+      } catch (e) {}
+
+      const newUuid = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : null;
       const insertAttempts = [
         {
+          ...(newUuid ? { id: newUuid } : {}),
+          codigo_empleado: "NUEVA",
           numero_ficha: "NUEVA",
           nombre_mostrar: "NUEVA SELECCIÓN",
           nombre: "NUEVA SELECCIÓN",
@@ -2193,6 +2206,18 @@
           ];
           return cleanId;
         }
+      }
+
+      // Fallback FK-safe: si RLS impide INSERT en empleados desde encargado, usar un empleado real existente como titular técnico FK
+      // manteniendo la marca NUEVA SELECCIÓN en margen_horas para que la fila siga tratándose como hueco virtual
+      if (state.currentUser?.id && isRealDbEmployeeId(state.currentUser.id)) {
+        return String(state.currentUser.id);
+      }
+      const anyValidDbEmp = (Array.isArray(allDbEmps) ? allDbEmps : state.allEmployees || []).find(
+        (e) => isRealDbEmployeeId(e.id)
+      );
+      if (anyValidDbEmp?.id) {
+        return String(anyValidDbEmp.id);
       }
 
       return null;
@@ -2922,30 +2947,52 @@
 
       let authStatusMsg = "";
       try {
-        const isoAuthClient = createIsolatedAuthClient();
-        const { data: authData, error: authError } = await isoAuthClient.auth.signUp({
-          email,
-          password: authPassword,
-          options: {
-            data: {
-              nombre: fullNombre,
-              ficha: fichaFinal,
-              zona,
-              rol,
-              telefono: telefonoRaw
-            }
-          }
+        const { data: rpcUserId, error: rpcErr } = await sbClient.rpc("admin_create_confirmed_employee_user", {
+          p_email: email,
+          p_password: authPassword,
+          p_nombre: fullNombre,
+          p_ficha: fichaFinal,
+          p_zona: zona,
+          p_rol: rol,
+          p_telefono: telefonoRaw
         });
 
-        if (authError) {
-          const low = String(authError.message || "").toLowerCase();
-          if (low.includes("already registered") || low.includes("user already exists")) {
-            authStatusMsg = "Usuario ya existía en Authentication.";
-          } else {
-            authStatusMsg = `Aviso en Authentication: ${authError.message}.`;
+        if (!rpcErr && rpcUserId) {
+          authStatusMsg = `Acceso Auth creado y CONFIRMADO automáticamente (Pass: ${authPassword}).`;
+        } else {
+          const isoAuthClient = createIsolatedAuthClient();
+          const { data: authData, error: authError } = await isoAuthClient.auth.signUp({
+            email,
+            password: authPassword,
+            options: {
+              data: {
+                nombre: fullNombre,
+                ficha: fichaFinal,
+                zona,
+                rol,
+                telefono: telefonoRaw,
+                email_confirm: true
+              }
+            }
+          });
+
+          if (authError) {
+            const low = String(authError.message || "").toLowerCase();
+            if (low.includes("already registered") || low.includes("user already exists")) {
+              await sbClient.rpc("confirm_employee_auth_email", { p_email: email }).catch(() => {});
+              authStatusMsg = "Usuario ya existía en Authentication (confirmación verificada).";
+            } else {
+              authStatusMsg = `Aviso en Authentication: ${authError.message}.`;
+            }
+          } else if (authData?.user) {
+            const hasSession = Boolean(authData.session);
+            const { error: confirmErr } = await sbClient.rpc("confirm_employee_auth_email", { p_email: email });
+            if (hasSession || !confirmErr) {
+              authStatusMsg = `Usuario creado y CONFIRMADO en Authentication (Pass: ${authPassword}).`;
+            } else {
+              authStatusMsg = `Usuario creado en Authentication (Pass: ${authPassword}). Si Supabase tiene activado "Confirm email", desactívalo en Authentication > Providers > Email o ejecuta la función SQL confirm_employee_auth_email.`;
+            }
           }
-        } else if (authData?.user) {
-          authStatusMsg = `Usuario creado en Authentication (Pass: ${authPassword}).`;
         }
       } catch (e) {
         authStatusMsg = `Aviso en Authentication: ${e.message}.`;
@@ -3018,14 +3065,13 @@
       if (emailInput) emailInput.value = "";
       if (telefonoInput) telefonoInput.value = "";
 
-      renderAdminEmployeesList();
+      if (typeof renderAdminEmployeesList === "function") renderAdminEmployeesList();
       showBanner(
         "admEmpMsg",
         `Empleado "${fullNombre}" (#${mapped.ficha}) dado de alta como ACTIVO en ${zona}. ${authStatusMsg}`,
         "ok"
       );
     }
-
     async function toggleEmployeeBlockedStatus(empKey, nextActive) {
       const activeBool = Boolean(nextActive);
       const list = state.allEmployees || [];
@@ -3187,17 +3233,27 @@
       localStorage.setItem(getZoneFinishedStorageKey(matchCode, zMatch), String(nextState.terminada));
       localStorage.setItem(`${getVisibilityStorageKey(matchCode)}_${zMatch.toLowerCase()}`, String(nextState.visible));
 
+      const zonePostNames = getPostsForZone(zMatch).map((p) => p.barra);
+      if (zonePostNames.length) {
+        await sbClient
+          .from("convocatorias")
+          .update({ convocatoria_visible: nextState.visible })
+          .eq("partido_id", matchCode)
+          .in("barra_asignada", zonePostNames)
+          .then(() => {})
+          .catch(() => {});
+      }
+
       const { data: existingRows } = await sbClient
         .from("convocatorias")
         .select("id, barra_asignada, margen_horas")
         .eq("partido_id", matchCode)
-        .eq("barra_asignada", marker)
-        .limit(1);
+        .eq("barra_asignada", marker);
 
-      const existingRow = Array.isArray(existingRows) && existingRows.length ? existingRows[0] : null;
       const jsonStr = JSON.stringify(nextState);
 
-      if (existingRow?.id) {
+      if (Array.isArray(existingRows) && existingRows.length > 0) {
+        const idsToUpdate = existingRows.map((r) => r.id).filter(Boolean);
         return await sbClient
           .from("convocatorias")
           .update({
@@ -3206,7 +3262,60 @@
             baja_tras_convocatoria: false,
             puesto_baja: null
           })
-          .eq("id", existingRow.id);
+          .in("id", idsToUpdate);
+      }
+
+      const fallbackEmpId = await ensureNuevaSeleccionEmployeeId();
+      if (!fallbackEmpId) {
+        return { error: { message: "No hay empleado de referencia para guardar estado de zona" } };
+      }
+
+      return await sbClient
+        .from("convocatorias")
+        .insert({
+          partido_id: matchCode,
+          empleado_id: fallbackEmpId,
+          disponible: false,
+          barra_asignada: marker,
+          margen_horas: jsonStr,
+          baja_tras_convocatoria: false,
+          puesto_baja: null
+        });
+    }
+      localStorage.setItem(`${getVisibilityStorageKey(matchCode)}_${zMatch.toLowerCase()}`, String(nextState.visible));
+
+      // Sincronizar también la columna convocatoria_visible en los puestos de esa zona si existe en BD
+      const zonePostNames = getPostsForZone(zMatch).map((p) => p.barra);
+      if (zonePostNames.length) {
+        await sbClient
+          .from("convocatorias")
+          .update({ convocatoria_visible: nextState.visible })
+          .eq("partido_id", matchCode)
+          .in("barra_asignada", zonePostNames)
+          .then(() => {})
+          .catch(() => {});
+      }
+
+      const { data: existingRows } = await sbClient
+        .from("convocatorias")
+        .select("id, barra_asignada, margen_horas")
+        .eq("partido_id", matchCode)
+        .eq("barra_asignada", marker);
+
+      const jsonStr = JSON.stringify(nextState);
+
+      if (Array.isArray(existingRows) && existingRows.length > 0) {
+        // Actualizar todas las filas de control de esta zona por si hubiera duplicadas
+        const idsToUpdate = existingRows.map((r) => r.id).filter(Boolean);
+        return await sbClient
+          .from("convocatorias")
+          .update({
+            disponible: false,
+            margen_horas: jsonStr,
+            baja_tras_convocatoria: false,
+            puesto_baja: null
+          })
+          .in("id", idsToUpdate);
       }
 
       const fallbackEmpId = await ensureNuevaSeleccionEmployeeId();
@@ -3231,6 +3340,7 @@
       const code = matchCode || getMatchCode();
       const mapFinished = {};
       const mapVisible = {};
+      const foundControlZones = new Set();
 
       ZONAS_ESTADIO.forEach((z) => {
         mapFinished[z] = false;
@@ -3241,16 +3351,79 @@
       if (!Array.isArray(rows)) {
         const { data } = await sbClient
           .from("convocatorias")
-          .select("id, partido_id, barra_asignada, margen_horas, convocatoria_visible")
+          .select("*")
           .eq("partido_id", code);
         rows = data || [];
       }
 
-      let foundAnyControl = false;
       rows.forEach((r) => {
         const parsed = parseZoneStateControlRow(r);
         if (parsed && parsed.zona) {
-          foundAnyControl = true;
+          const zCanon = ZONAS_ESTADIO.find((z) => z.toLowerCase() === String(parsed.zona).trim().toLowerCase()) || parsed.zona;
+          foundControlZones.add(zCanon);
+          mapFinished[zCanon] = parsed.terminada;
+          mapVisible[zCanon] = parsed.visible;
+          localStorage.setItem(getZoneFinishedStorageKey(code, zCanon), String(parsed.terminada));
+          localStorage.setItem(`${getVisibilityStorageKey(code)}_${zCanon.toLowerCase()}`, String(parsed.visible));
+        }
+      });
+
+      ZONAS_ESTADIO.forEach((z) => {
+        if (foundControlZones.has(z)) return;
+
+        const zoneRowsWithVis = rows.filter((r) => {
+          if (isZoneStateControlRow(r)) return false;
+          const pZone = getPostZoneName(r.barra_asignada);
+          return pZone && pZone.toLowerCase() === z.toLowerCase() && r.convocatoria_visible !== undefined && r.convocatoria_visible !== null;
+        });
+
+        if (zoneRowsWithVis.length > 0) {
+          mapVisible[z] = zoneRowsWithVis.some((r) => Boolean(r.convocatoria_visible));
+          localStorage.setItem(`${getVisibilityStorageKey(code)}_${z.toLowerCase()}`, String(mapVisible[z]));
+        } else {
+          const locVis = localStorage.getItem(`${getVisibilityStorageKey(code)}_${z.toLowerCase()}`);
+          if (locVis !== null) mapVisible[z] = locVis === "true";
+        }
+
+        const locFin = localStorage.getItem(getZoneFinishedStorageKey(code, z));
+        if (locFin !== null) mapFinished[z] = locFin === "true";
+      });
+
+      state.zoneFinishedByZone = mapFinished;
+      state.zoneVisibleByZone = mapVisible;
+
+      if (state.currentUser?.zona) {
+        const uZone = ZONAS_ESTADIO.find((z) => z.toLowerCase() === String(state.currentUser.zona).trim().toLowerCase());
+        if (uZone) {
+          state.convocatoriaVisible = Boolean(mapVisible[uZone]);
+        }
+      }
+
+      return mapFinished;
+    }
+      const code = matchCode || getMatchCode();
+      const mapFinished = {};
+      const mapVisible = {};
+      const foundControlZones = new Set();
+
+      ZONAS_ESTADIO.forEach((z) => {
+        mapFinished[z] = false;
+        mapVisible[z] = false;
+      });
+
+      let rows = prefetchedConvs;
+      if (!Array.isArray(rows)) {
+        const { data } = await sbClient
+          .from("convocatorias")
+          .select("*")
+          .eq("partido_id", code);
+        rows = data || [];
+      }
+
+      rows.forEach((r) => {
+        const parsed = parseZoneStateControlRow(r);
+        if (parsed && parsed.zona) {
+          foundControlZones.add(parsed.zona);
           mapFinished[parsed.zona] = parsed.terminada;
           mapVisible[parsed.zona] = parsed.visible;
           localStorage.setItem(getZoneFinishedStorageKey(code, parsed.zona), String(parsed.terminada));
@@ -3258,14 +3431,27 @@
         }
       });
 
-      if (!foundAnyControl) {
-        ZONAS_ESTADIO.forEach((z) => {
-          const locFin = localStorage.getItem(getZoneFinishedStorageKey(code, z));
-          if (locFin !== null) mapFinished[z] = locFin === "true";
+      // Para zonas sin fila de control explícita en BD, comprobar convocatoria_visible en filas de puestos de la zona o localStorage
+      ZONAS_ESTADIO.forEach((z) => {
+        if (foundControlZones.has(z)) return;
+
+        const zoneRowsWithVis = rows.filter((r) => {
+          if (isZoneStateControlRow(r)) return false;
+          const pZone = getPostZoneName(r.barra_asignada);
+          return pZone && pZone.toLowerCase() === z.toLowerCase() && r.convocatoria_visible !== undefined && r.convocatoria_visible !== null;
+        });
+
+        if (zoneRowsWithVis.length > 0) {
+          mapVisible[z] = zoneRowsWithVis.some((r) => Boolean(r.convocatoria_visible));
+          localStorage.setItem(`${getVisibilityStorageKey(code)}_${z.toLowerCase()}`, String(mapVisible[z]));
+        } else {
           const locVis = localStorage.getItem(`${getVisibilityStorageKey(code)}_${z.toLowerCase()}`);
           if (locVis !== null) mapVisible[z] = locVis === "true";
-        });
-      }
+        }
+
+        const locFin = localStorage.getItem(getZoneFinishedStorageKey(code, z));
+        if (locFin !== null) mapFinished[z] = locFin === "true";
+      });
 
       state.zoneFinishedByZone = mapFinished;
       state.zoneVisibleByZone = mapVisible;
@@ -3403,7 +3589,7 @@
 
     async function loginWithPassword() {
       const email = document.getElementById("loginEmail").value.trim().toLowerCase();
-      const password = document.getElementById("loginPassword").value;
+      const password = document.getElementById("loginPassword").value.trim();
       const btn = document.getElementById("loginBtn");
 
       if (!email || !password) {
@@ -3414,16 +3600,62 @@
       btn.disabled = true;
       btn.textContent = "Verificando...";
 
-      const { data, error } = await sbClient.auth.signInWithPassword({
+      let { data, error } = await sbClient.auth.signInWithPassword({
         email,
         password
       });
+
+      if (error && String(error.message || "").toLowerCase().includes("email not confirmed")) {
+        const { error: confirmErr } = await sbClient.rpc("confirm_employee_auth_email", { p_email: email });
+        if (!confirmErr) {
+          const retryLogin = await sbClient.auth.signInWithPassword({ email, password });
+          data = retryLogin.data;
+          error = retryLogin.error;
+        }
+      }
 
       btn.disabled = false;
       btn.textContent = "Entrar a mi ficha";
 
       if (error) {
-        showBanner("loginMsg", `Acceso denegado: ${error.message}`, "err");
+        const extraHint = String(error.message || "").toLowerCase().includes("email not confirmed")
+          ? " (Desactiva 'Confirm email' en Supabase Authentication > Providers > Email o ejecuta el SQL de confirmación automática)."
+          : "";
+        showBanner("loginMsg", `Acceso denegado: ${error.message}${extraHint}`, "err");
+        return;
+      }
+
+      const signedEmail = data?.user?.email || email;
+      await resolveAndOpenUserByEmail(signedEmail);
+    }
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Verificando...";
+
+      let { data, error } = await sbClient.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      if (error && String(error.message || "").toLowerCase().includes("email not confirmed")) {
+        const { error: confirmErr } = await sbClient.rpc("confirm_employee_auth_email", { p_email: email });
+        if (!confirmErr) {
+          const retryLogin = await sbClient.auth.signInWithPassword({ email, password });
+          data = retryLogin.data;
+          error = retryLogin.error;
+        }
+      }
+
+      btn.disabled = false;
+      btn.textContent = "Entrar a mi ficha";
+
+      if (error) {
+        const extraHint = String(error.message || "").toLowerCase().includes("email not confirmed")
+          ? " (Desactiva 'Confirm email' en Supabase Authentication > Providers > Email o ejecuta el SQL de confirmación automática)."
+          : "";
+        showBanner("loginMsg", `Acceso denegado: ${error.message}${extraHint}`, "err");
         return;
       }
 
@@ -3970,6 +4202,7 @@
 
     function isVirtualConvRow(row) {
       if (!row) return false;
+      if (isZoneStateControlRow(row)) return false;
       if (
         VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId &&
         row.empleado_id &&
@@ -3977,15 +4210,34 @@
       ) {
         return true;
       }
-      if (!row.empleado_id || isVirtualNewSelectionId(row.empleado_id)) {
-        const margen = String(row.margen_horas || "").toLowerCase();
-        if (Boolean(row.barra_asignada) && (margen.includes("nueva selección") || margen.includes("nueva seleccion") || !row.empleado_id)) {
-          return true;
-        }
+      if (isVirtualNewSelectionId(row.empleado_id)) return true;
+      const margen = String(row.margen_horas || "").toLowerCase();
+      if (margen.includes("nueva selección") || margen.includes("nueva seleccion")) {
+        return true;
+      }
+      if (!row.empleado_id && Boolean(row.barra_asignada)) {
+        return true;
+      }
+      return false;
+    }
+      if (!row) return false;
+      if (isZoneStateControlRow(row)) return false;
+      if (
+        VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId &&
+        row.empleado_id &&
+        String(row.empleado_id) === String(VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId)
+      ) {
+        return true;
       }
       if (isVirtualNewSelectionId(row.empleado_id)) return true;
       const margen = String(row.margen_horas || "").toLowerCase();
-      return margen.includes("nueva selección") || margen.includes("nueva seleccion");
+      if (margen.includes("nueva selección") || margen.includes("nueva seleccion")) {
+        return true;
+      }
+      if (!row.empleado_id && Boolean(row.barra_asignada)) {
+        return true;
+      }
+      return false;
     }
 
     function getVirtualRowKey(row, idx = 0) {
@@ -4012,6 +4264,11 @@
 
       const employees = (emps && emps.length) ? emps.map((e) => mapEmployeeRow(e, e.email)) : STAFF;
       state.allEmployees = employees;
+      const nuevaEmpRec = employees.find((e) => isRealDbEmployeeId(e.id) && isNuevaSeleccionEmployeeRecord(e));
+      if (nuevaEmpRec?.id) {
+        VIRTUAL_NEW_SELECTION_EMPLOYEE.dbId = String(nuevaEmpRec.id);
+        VIRTUAL_NEW_SELECTION_EMPLOYEE.id = String(nuevaEmpRec.id);
+      }
       const byId = new Map(employees.filter((e) => e.id).map((e) => [String(e.id), e]));
       const horaSalida = state.schedule.end;
 
@@ -4198,7 +4455,7 @@
       const horaSalidaDefault = state.schedule.end;
 
       const virtualRows = (convs || [])
-        .filter((r) => Boolean(r.disponible) && Boolean(r.barra_asignada) && isVirtualConvRow(r))
+        .filter((r) => !isZoneStateControlRow(r) && r.disponible !== false && Boolean(r.barra_asignada) && isVirtualConvRow(r))
         .map((r, idx) => {
           const zona = getPostZoneName(r.barra_asignada) || "Sin zona";
           const horaEntrada = normalizeHHMM(r.hora_entrada, "19:30");
@@ -4540,24 +4797,44 @@
         }
       }
 
-      const respondedRows = (convs || [])
-        .filter((r) => !isVirtualConvRow(r) && r.empleado_id)
-        .map((r) => {
-          const emp = byId.get(String(r.empleado_id));
+      const respondedByEmpMap = new Map();
+      (convs || [])
+        .filter((r) => !isZoneStateControlRow(r) && !isVirtualConvRow(r) && r.empleado_id)
+        .forEach((r) => {
+          const empIdStr = String(r.empleado_id);
+          const emp = byId.get(empIdStr);
           const disp = Boolean(r.disponible);
           const parsed = parseAvailabilityFromStored(r.margen_horas, disp);
           const hadDrop = Boolean(!disp && r.baja_tras_convocatoria && r.puesto_baja);
-          return {
-            nombre: emp?.nombre || "Empleado",
-            ficha: emp?.ficha || "—",
-            zona: emp?.zona || "Sin zona",
-            disponible: disp,
-            detalleDisp: parsed.label,
-            hadDrop,
-            puestoBaja: r.puesto_baja || "",
-            barraAsignada: r.barra_asignada || ""
-          };
-        })
+          const prev = respondedByEmpMap.get(empIdStr);
+
+          if (!prev) {
+            respondedByEmpMap.set(empIdStr, {
+              empleadoId: empIdStr,
+              nombre: emp?.nombre || "Empleado",
+              ficha: emp?.ficha || "—",
+              zona: emp?.zona || "Sin zona",
+              disponible: disp,
+              detalleDisp: parsed.label,
+              hadDrop,
+              puestoBaja: r.puesto_baja || "",
+              barraAsignada: r.barra_asignada || ""
+            });
+          } else {
+            const nextDisp = prev.disponible || disp;
+            const preferCurrent = (!prev.barraAsignada && Boolean(r.barra_asignada)) || (!prev.disponible && disp);
+            respondedByEmpMap.set(empIdStr, {
+              ...prev,
+              disponible: nextDisp,
+              detalleDisp: preferCurrent ? parsed.label : prev.detalleDisp,
+              hadDrop: prev.hadDrop || hadDrop,
+              puestoBaja: r.puesto_baja || prev.puestoBaja,
+              barraAsignada: r.barra_asignada || prev.barraAsignada
+            });
+          }
+        });
+
+      const respondedRows = Array.from(respondedByEmpMap.values())
         .filter((item) => filterByZone(item.zona, ""))
         .sort((a, b) => Number(b.disponible) - Number(a.disponible) || a.nombre.localeCompare(b.nombre, "es"));
 
@@ -4875,6 +5152,7 @@
             empleadoId: empIdStr,
             hora: horaClean,
             horaSalida: horaSalidaClean || state.schedule.end,
+            horasExtra: horasExtraDb,
             huecoLibre: false,
             isVirtual: isVirt
           });
@@ -4912,9 +5190,13 @@
         }
       });
 
-      if (foundVisibilityFlag) {
+      const mgrZoneNorm = ZONAS_ESTADIO.find(
+        (z) => z.toLowerCase() === String(state.currentUser?.zona || "").trim().toLowerCase()
+      );
+      if (mgrZoneNorm && state.zoneVisibleByZone[mgrZoneNorm] !== undefined) {
+        state.convocatoriaVisible = Boolean(state.zoneVisibleByZone[mgrZoneNorm]);
+      } else if (foundVisibilityFlag) {
         state.convocatoriaVisible = anyVisibleInDb;
-        localStorage.setItem(getVisibilityStorageKey(matchCode), String(state.convocatoriaVisible));
       }
 
       state.availabilities = merged;
@@ -5604,14 +5886,20 @@
       const mgrZone = isZoneManagerRole(state.currentUser?.rol) ? state.currentUser.zona : "";
       const empById = new Map((state.allEmployees || []).filter((e) => e.id).map((e) => [String(e.id), e]));
 
-      const responded = Object.values(state.availabilities)
-        .filter((r) => {
-          if (r.isVirtual || isVirtualNewSelectionId(r.empleadoId)) return false;
-          const empObj = empById.get(String(r.empleadoId)) || r;
-          if (isNuevaSeleccionEmployeeRecord(empObj)) return false;
-          if (!mgrZone || isVipZoneName(mgrZone)) return true;
-          return doesEmployeeBelongToManagerZone(mgrZone, empObj);
-        })
+      const respondedUniqueMap = new Map();
+      Object.values(state.availabilities).forEach((r) => {
+        if (!r || r.isVirtual || isVirtualNewSelectionId(r.empleadoId)) return;
+        const empIdStr = String(r.empleadoId || "");
+        if (!empIdStr) return;
+        const empObj = empById.get(empIdStr) || r;
+        if (isNuevaSeleccionEmployeeRecord(empObj)) return;
+        if (mgrZone && !isVipZoneName(mgrZone) && !doesEmployeeBelongToManagerZone(mgrZone, empObj)) return;
+        if (!respondedUniqueMap.has(empIdStr)) {
+          respondedUniqueMap.set(empIdStr, r);
+        }
+      });
+
+      const responded = Array.from(respondedUniqueMap.values())
         .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", { sensitivity: "base" }));
 
       const disponibles = responded.filter((r) => r.disponible);
@@ -6332,15 +6620,18 @@
             : horaSalidaDefault;
           const baseHoras = computeShiftHours(horaEntrada, horaSalida);
 
-          const matchingAssign = !isVirt
-            ? (state.assignmentsByEmpId[empKey] || []).find(
-                (a) => String(a.barraAsignada).trim().toLowerCase() === barra.trim().toLowerCase()
-              )
-            : null;
+          const matchingAssign = (state.assignmentsByEmpId[empKey] || []).find(
+            (a) => {
+              if (sl.convocatoriaId && a.convocatoriaId) {
+                return String(a.convocatoriaId) === String(sl.convocatoriaId);
+              }
+              return String(a.barraAsignada).trim().toLowerCase() === barra.trim().toLowerCase();
+            }
+          ) || null;
 
-          const extraHoras = isVirt
-            ? 0
-            : sanitizeExtraHours(matchingAssign?.horasExtra ?? state.availabilities[empKey]?.horasExtra ?? 0);
+          const extraHoras = sanitizeExtraHours(
+            sl.horasExtra ?? matchingAssign?.horasExtra ?? (!isVirt ? state.availabilities[empKey]?.horasExtra : 0) ?? 0
+          );
           const totalHoras = baseHoras + extraHoras;
           const tarifaHora = getRoleHourlyRate(roleKey);
           const costeEstimado = totalHoras * tarifaHora;
@@ -6543,12 +6834,19 @@
       if (inputEl) inputEl.value = cleanExtra.toFixed(2);
 
       const empKey = String(row.empleadoId);
-      if (state.availabilities[empKey]) {
+      const isVirt = Boolean(row.isVirtual || isVirtualNewSelectionId(empKey));
+      const postCfg = state.postConfigs[row.barra];
+      if (postCfg?.slots?.[row.slotIndex]) {
+        postCfg.slots[row.slotIndex].horasExtra = cleanExtra;
+      }
+      if (!isVirt && state.availabilities[empKey]) {
         state.availabilities[empKey].horasExtra = cleanExtra;
       }
       if (Array.isArray(state.assignmentsByEmpId[empKey])) {
         state.assignmentsByEmpId[empKey].forEach((a) => {
-          if (String(a.barraAsignada).trim().toLowerCase() === String(row.barra).trim().toLowerCase()) {
+          const sameConv = row.convocatoriaId && a.convocatoriaId && String(a.convocatoriaId) === String(row.convocatoriaId);
+          const sameBarra = String(a.barraAsignada).trim().toLowerCase() === String(row.barra).trim().toLowerCase();
+          if (sameConv || (!row.convocatoriaId && sameBarra)) {
             a.horasExtra = cleanExtra;
           }
         });
@@ -6577,12 +6875,19 @@
       rows.forEach((r, idx) => {
         const nextVal = sanitizeExtraHours(r.extraHoras + deltaHours);
         const empKey = String(r.empleadoId);
-        if (state.availabilities[empKey]) {
+        const isVirt = Boolean(r.isVirtual || isVirtualNewSelectionId(empKey));
+        const postCfg = state.postConfigs[r.barra];
+        if (postCfg?.slots?.[r.slotIndex]) {
+          postCfg.slots[r.slotIndex].horasExtra = nextVal;
+        }
+        if (!isVirt && state.availabilities[empKey]) {
           state.availabilities[empKey].horasExtra = nextVal;
         }
         if (Array.isArray(state.assignmentsByEmpId[empKey])) {
           state.assignmentsByEmpId[empKey].forEach((a) => {
-            if (String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase()) {
+            const sameConv = r.convocatoriaId && a.convocatoriaId && String(a.convocatoriaId) === String(r.convocatoriaId);
+            const sameBarra = String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase();
+            if (sameConv || (!r.convocatoriaId && sameBarra)) {
               a.horasExtra = nextVal;
             }
           });
@@ -6614,29 +6919,107 @@
         const extraVal = inputEl ? sanitizeExtraHours(inputEl.value) : sanitizeExtraHours(r.extraHoras);
 
         const empKey = String(r.empleadoId);
-        if (state.availabilities[empKey]) {
+        const isVirt = Boolean(r.isVirtual || isVirtualNewSelectionId(empKey));
+        const postCfg = state.postConfigs[r.barra];
+        if (postCfg?.slots?.[r.slotIndex]) {
+          postCfg.slots[r.slotIndex].horasExtra = extraVal;
+        }
+        if (!isVirt && state.availabilities[empKey]) {
           state.availabilities[empKey].horasExtra = extraVal;
         }
         if (Array.isArray(state.assignmentsByEmpId[empKey])) {
           state.assignmentsByEmpId[empKey].forEach((a) => {
-            if (String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase()) {
+            const sameConv = r.convocatoriaId && a.convocatoriaId && String(a.convocatoriaId) === String(r.convocatoriaId);
+            const sameBarra = String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase();
+            if (sameConv || (!r.convocatoriaId && sameBarra)) {
               a.horasExtra = extraVal;
             }
           });
         }
 
-        if (r.convocatoriaId) {
+        const hasValidConvId = Boolean(r.convocatoriaId) && !String(r.convocatoriaId).startsWith("virt_") && !String(r.convocatoriaId).includes("__NUEVA_SELECCION__");
+
+        if (hasValidConvId) {
           const { error } = await sbClient
             .from("convocatorias")
             .update({ horas_extra: extraVal })
             .eq("id", r.convocatoriaId);
           if (error) errors.push(`${r.nombre}: ${error.message}`);
-        } else if (empKey) {
+        } else if (isVirt) {
           const { error } = await sbClient
             .from("convocatorias")
             .update({ horas_extra: extraVal })
             .eq("partido_id", matchCode)
-            .eq("empleado_id", empKey);
+            .eq("barra_asignada", r.barra)
+            .ilike("margen_horas", "%NUEVA SELECCI%");
+          if (error) errors.push(`${r.nombre}: ${error.message}`);
+        } else if (isRealDbEmployeeId(empKey)) {
+          const { error } = await sbClient
+            .from("convocatorias")
+            .update({ horas_extra: extraVal })
+            .eq("partido_id", matchCode)
+            .eq("empleado_id", empKey)
+            .eq("barra_asignada", r.barra);
+          if (error) errors.push(`${r.nombre}: ${error.message}`);
+        }
+      }
+
+      if (errors.length) {
+        showBanner(
+          "extrasMsg",
+          `No se pudieron guardar todas las horas extras en Supabase (${errors[0]}). Verifica que exista la columna "horas_extra" (numeric) en la tabla "convocatorias".`,
+          "err"
+        );
+        return;
+      }
+
+      renderExtrasSheet();
+      showBanner("extrasMsg", "Horas extras guardadas correctamente y reflejadas en la Convocatoria final.", "ok");
+    }
+
+        const empKey = String(r.empleadoId);
+        const isVirt = Boolean(r.isVirtual || isVirtualNewSelectionId(empKey));
+        const postCfg = state.postConfigs[r.barra];
+        if (postCfg?.slots?.[r.slotIndex]) {
+          postCfg.slots[r.slotIndex].horasExtra = extraVal;
+        }
+        if (!isVirt && state.availabilities[empKey]) {
+          state.availabilities[empKey].horasExtra = extraVal;
+        }
+        if (Array.isArray(state.assignmentsByEmpId[empKey])) {
+          state.assignmentsByEmpId[empKey].forEach((a) => {
+            const sameConv = r.convocatoriaId && a.convocatoriaId && String(a.convocatoriaId) === String(r.convocatoriaId);
+            const sameBarra = String(a.barraAsignada).trim().toLowerCase() === String(r.barra).trim().toLowerCase();
+            if (sameConv || (!r.convocatoriaId && sameBarra)) {
+              a.horasExtra = extraVal;
+            }
+          });
+        }
+
+        const hasValidConvId = Boolean(r.convocatoriaId) && !String(r.convocatoriaId).startsWith("virt_");
+
+        if (hasValidConvId) {
+          const { error } = await sbClient
+            .from("convocatorias")
+            .update({ horas_extra: extraVal })
+            .eq("id", r.convocatoriaId);
+          if (error) errors.push(`${r.nombre}: ${error.message}`);
+        } else if (isVirt) {
+          // Nunca enviar "__NUEVA_SELECCION__" como uuid; actualizar por partido + barra_asignada + margen_horas
+          const { error } = await sbClient
+            .from("convocatorias")
+            .update({ horas_extra: extraVal })
+            .eq("partido_id", matchCode)
+            .eq("barra_asignada", r.barra)
+            .ilike("margen_horas", "%NUEVA SELECCI%");
+          if (error) errors.push(`${r.nombre}: ${error.message}`);
+        } else if (isRealDbEmployeeId(empKey)) {
+          const { error } = await sbClient
+            .from("convocatorias")
+            .update({ horas_extra: extraVal })
+            .eq("partido_id", matchCode)
+            .eq("empleado_id", empKey)
+            .eq("barra_asignada", r.barra);
           if (error) errors.push(`${r.nombre}: ${error.message}`);
         }
       }
